@@ -83,7 +83,7 @@ python scripts/sync_upstream.py
 | 25 | **Writing about the document instead of its subject** | Avoid self-referential filler unless formal dissertation roadmap |
 | 26 | **Re-explaining what the reader knows** | Skip textbook definitions in upper-level papers |
 
-### Vietnamese Academic Extensions (`§V1–§V8`)
+### Vietnamese Academic Extensions (`§V1–§V12`)
 
 | # | Pattern | Fix |
 |---|---|---|
@@ -95,6 +95,10 @@ python scripts/sync_upstream.py
 | V6 | **Chuỗi từ nối cơ học** | Break consecutive *"Bên cạnh đó / Thêm vào đó / Hơn thế nữa"* |
 | V7 | **Danh hóa rỗng** | Replace *"mang tính chất..."* with direct verbs or concrete terms |
 | V8 | **Khẳng định quy nạp sáo** | Replace *"là minh chứng rõ nét"* with direct table/source attribution |
+| V9 | **Mở đầu tiến bộ công thức** | Cut *"Với sự phát triển không ngừng..."*; start at the technical gap |
+| V10 | **Cụm từ suy diễn sáo** | Replace *"Từ đó có thể thấy / Điều này cho thấy rằng"* with evidence |
+| V11 | **Đối lập hai vế máy móc** | Break forced *"Một mặt..., mặt khác..."* symmetry |
+| V12 | **Khẳng định tất yếu rỗng** | Cut *"Không thể phủ nhận rằng / Cần thiết phải nhấn mạnh rằng"* |
 
 ## Attribution & License
 

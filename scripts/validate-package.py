@@ -103,9 +103,9 @@ def validate_repo(root: Path = ROOT) -> list[str]:
     doc_patterns = {
         k: v.strip() for k, v in re.findall(r"(?m)^### (V?[0-9]+)\. (.+?)\r?$", patterns_doc)
     }
-    expected_ids = [str(i) for i in range(1, 27)] + [f"V{i}" for i in range(1, 9)]
+    expected_ids = [str(i) for i in range(1, 27)] + [f"V{i}" for i in range(1, 13)]
     if sorted(doc_patterns) != sorted(expected_ids):
-        errors.append(f"Expected patterns 1..26 and V1..V8 in references/humanizer-patterns.md; got {sorted(doc_patterns)}")
+        errors.append(f"Expected patterns 1..26 and V1..V12 in references/humanizer-patterns.md; got {sorted(doc_patterns)}")
 
     readme_patterns = {
         k: v.strip() for k, v in re.findall(r"(?m)^\| (V?[0-9]+) \| \*\*(.+?)\*\*", readme)

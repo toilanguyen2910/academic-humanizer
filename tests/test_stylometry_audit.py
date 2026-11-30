@@ -147,3 +147,42 @@ def test_voice_sample_delta_and_json_cli(tmp_path: Path) -> None:
     payload = json.loads(proc.stdout)
     assert "voice_comparison" in payload
     assert payload["voice_comparison"]["cv_delta"] < 0
+
+
+def test_single_newline_paragraph_fallback() -> None:
+    text = (
+        "Đoạn một rất ngắn chỉ có vài chữ thôi.\n"
+        "Đoạn hai dài hơn nhiều để kiểm tra tách đoạn bằng một dấu xuống dòng khi người dùng dán trực tiếp từ Word sang Markdown mà không có dòng trống ở giữa.\n"
+        "Đoạn ba ngắn lại."
+    )
+    result = sa.audit_text(text, lang="vi")
+    assert result["metrics"]["paragraph_count"] == 3
+    assert result["metrics"]["paragraph_cv"] > 0
+
+
+def test_hygiene_scan_catches_typos_and_ignores_urls_or_lists() -> None:
+    sample = (
+        "VAA | Vietnam Aviation Academy (Học viện Hàng Không Việt Nam\n"
+        "Hoàn thành kiểm thử tích hợp toàn diện.1.6. Bố cục đề tài\n"
+        "a.Đối tượng phục vụ và Hình 3.1:Biểu đồ ERD\n"
+        "1) Danh sách đúng chuẩn không bị báo lỗi ngoặc (hợp lệ).\n"
+        "Xem bản thử nghiệm (https://example.org/demo) hoặc `foo.Bar()`.\n"
+    )
+    issues = sa.scan_hygiene_issues(sample)
+    kinds = {item["issue"] for item in issues}
+    assert "unbalanced_parens" in kinds
+    assert "missing_space_after_dot" in kinds
+    assert "missing_space_after_colon" in kinds
+    assert not any("example.org" in item["excerpt"] or "foo.Bar" in item["excerpt"] or "1)" in item["excerpt"] for item in issues)
+
+
+def test_vietnamese_v9_to_v12_tells() -> None:
+    vi_prose = (
+        "Với sự phát triển không ngừng của công nghệ số, nhiều mô hình mới xuất hiện. "
+        "Từ đó có thể thấy giải pháp này hiệu quả. "
+        "Một mặt hệ thống giúp tiết kiệm chi phí, mặt khác nó tăng độ phức tạp vận hành. "
+        "Không thể phủ nhận rằng đào tạo nhân lực rất quan trọng."
+    )
+    tell_ids = {t["pattern_id"] for t in sa.scan_ai_tells(vi_prose, lang="vi")}
+    assert {"V9", "V10", "V11", "V12"}.issubset(tell_ids)
+

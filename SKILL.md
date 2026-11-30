@@ -5,7 +5,7 @@ description: |
   Use when writing, rewriting, or auditing academic essays, literature reviews, IMRaD research papers, or Vietnamese reports (tiểu luận, NCKH) for AI-detection tells, uniform sentence rhythm, or Turnitin risk.
 license: MIT
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # Academic Humanizer
@@ -45,7 +45,7 @@ Before generating prose, break standard LLM macro-patterns:
 
 Apply both layers together while writing or editing:
 
-1. **Editorial Pattern Cleanup:** Read [`references/humanizer-patterns.md`](references/humanizer-patterns.md) and eliminate `§1–§26` (`blader/humanizer` patterns with Academic Register Overrides) and Vietnamese academic tells `§V1–§V8`.
+1. **Editorial Pattern Cleanup:** Read [`references/humanizer-patterns.md`](references/humanizer-patterns.md) and eliminate `§1–§26` (`blader/humanizer` patterns with Academic Register Overrides) and Vietnamese academic tells `§V1–§V12`.
 2. **Burstiness & Syntactic Variation:**
    - Alternate crisp analytical statements (6–11 words) with complex multi-clause arguments, caveats, or source comparisons (24–38 words). Target sentence-length CV `>= 0.45`.
    - Never run 4+ consecutive sentences of roughly equal length.
@@ -63,7 +63,7 @@ python scripts/stylometry_audit.py <draft_path> --lang auto --json
 Pass `--voice-sample <sample_path>` whenever an author writing sample exists.
 
 Inspect the JSON/Markdown output and loop until clean:
-1. If `risk_level` is `HIGH` or `MODERATE`, inspect every entry in `ai_tells`, `uniform_runs`, `academic_connector_starts`, and low `burstiness_cv` (`< 0.45`) or low `paragraph_cv` (`< 0.25`).
+1. If `risk_level` is `HIGH` or `MODERATE`, inspect every entry in `ai_tells`, `uniform_runs`, `academic_connector_starts`, and low `burstiness_cv` (`< 0.45`) or low `paragraph_cv` (`< 0.25`). Fix any `hygiene_issues` (stuck periods, missing spaces after colons, unbalanced parentheses) before final export.
 2. Rewrite **only** the flagged spans by combining, splitting, or re-anchoring clauses around concrete facts—do not distort domain terms or synonym-spin healthy sentences.
 3. Re-check every protected citation, quote, statistic, and claim against the source notes.
 4. Re-run `python scripts/stylometry_audit.py <draft_path>` until `ai_tells` is empty, `uniform_runs` is empty, and `risk_level` reaches `LOW` (or `insufficient_prose` is clearly explained when `< 300` words).

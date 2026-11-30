@@ -165,6 +165,30 @@ _TELL_RULES: tuple[tuple[str, str, str, re.Pattern[str]], ...] = (
     ),
     ("V7", "VI filler nominalization", "vi", re.compile(r"\bmang tính chất\b", re.IGNORECASE)),
     ("V8", "VI inflated evidence claim", "vi", re.compile(r"\blà minh chứng rõ nét\b", re.IGNORECASE)),
+    (
+        "V9",
+        "VI cliché progress opener",
+        "vi",
+        re.compile(r"\bvới sự phát triển (?:không ngừng|vượt bậc|nhanh chóng|mạnh mẽ)\b", re.IGNORECASE),
+    ),
+    (
+        "V10",
+        "VI deductive filler",
+        "vi",
+        re.compile(r"\b(?:từ đó (?:có thể )?thấy|điều này (?:cho thấy rằng|khẳng định))\b", re.IGNORECASE),
+    ),
+    (
+        "V11",
+        "VI mechanical two-side contrast",
+        "vi",
+        re.compile(r"\bmột mặt\b.{1,120}?\bmặt khác\b", re.IGNORECASE),
+    ),
+    (
+        "V12",
+        "VI empty necessity modal",
+        "vi",
+        re.compile(r"\b(?:cần thiết phải nhấn mạnh rằng|không thể phủ nhận rằng)\b", re.IGNORECASE),
+    ),
 )
 
 _EN_CONNECTOR_RE = re.compile(
@@ -358,8 +382,56 @@ def scan_ai_tells(prose: str, lang: str = "auto") -> list[dict[str, object]]:
     return hits
 
 
+def scan_hygiene_issues(text: str) -> list[dict[str, object]]:
+    """Detect formatting typos (stuck dots/colons, unbalanced parens) outside code and URLs."""
+    masked = re.sub(
+        r"```.*?```|`[^`\n]+`|https?://[^\s)\]>]+|www\.[^\s)\]>]+|\S+@\S+",
+        lambda m: "\n" * m.group(0).count("\n") or " ",
+        text,
+        flags=re.DOTALL,
+    )
+    issues: list[dict[str, object]] = []
+    for line_no, raw_line in enumerate(masked.splitlines(), start=1):
+        line = raw_line.strip()
+        if not line:
+            continue
+        for match in re.finditer(r"[a-zà-ỹ]\.(?:\d+\.|[A-ZÀ-Ỹ])", line):
+            if line[match.start() : match.end() + 2] == "h.D":
+                continue
+            issues.append(
+                {
+                    "issue": "missing_space_after_dot",
+                    "line": line_no,
+                    "match": match.group(0),
+                    "excerpt": line[:120],
+                }
+            )
+        for match in re.finditer(r"[A-Za-zÀ-ỹ0-9]:[A-ZÀ-Ỹ]", line):
+            issues.append(
+                {
+                    "issue": "missing_space_after_colon",
+                    "line": line_no,
+                    "match": match.group(0),
+                    "excerpt": line[:120],
+                }
+            )
+        paren_check = re.sub(r"^\s*(?:\d+|[a-zA-Z])\)\s*", "", line)
+        if paren_check.count("(") != paren_check.count(")"):
+            issues.append(
+                {
+                    "issue": "unbalanced_parens",
+                    "line": line_no,
+                    "match": f"({paren_check.count('(')} vs ){paren_check.count(')')}",
+                    "excerpt": line[:120],
+                }
+            )
+    return issues
+
+
 def _compute_core_metrics(prose: str, lang: str) -> dict[str, object]:
     paragraphs = [p.strip() for p in re.split(r"\n\s*\n", prose) if p.strip()]
+    if len(paragraphs) <= 1 and "\n" in prose:
+        paragraphs = [p.strip() for p in prose.splitlines() if p.strip()]
     sentences = split_sentences(prose)
     sent_lengths = [len(_tokenize_words(s)) for s in sentences]
     sent_lengths = [n for n in sent_lengths if n > 0]
@@ -435,6 +507,7 @@ def audit_text(
     resolved_lang = detect_language(prose) if lang == "auto" else lang
     metrics = _compute_core_metrics(prose, resolved_lang)
     tells = scan_ai_tells(prose, lang=resolved_lang)
+    hygiene = scan_hygiene_issues(text)
     warnings: list[str] = []
 
     q_words = int(metrics["qualifying_words"])
@@ -475,6 +548,7 @@ def audit_text(
         "metrics": metrics,
         "excluded": excluded,
         "ai_tells": tells,
+        "hygiene_issues": hygiene,
         "disclaimer": DISCLAIMER,
     }
     if voice_sample is not None:
@@ -502,6 +576,11 @@ def _format_markdown(report: dict[str, object]) -> str:
         lines.append(f"## Flagged AI Tells ({len(report['ai_tells'])})")
         for t in report["ai_tells"]:
             lines.append(f"- [Sentence {t['sentence_index']} | §{t['pattern_id']} {t['category']}] `{t['match']}`")
+    if report.get("hygiene_issues"):
+        lines.append("")
+        lines.append(f"## Formatting & Hygiene Issues ({len(report['hygiene_issues'])})")
+        for h in report["hygiene_issues"]:
+            lines.append(f"- [Line {h['line']} | {h['issue']}] `{h['match']}` in `{h['excerpt']}`")
     if "voice_comparison" in report:
         vc = report["voice_comparison"]
         lines.append("")

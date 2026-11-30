@@ -108,7 +108,7 @@ Do not re-define foundational textbook terms (`machine learning`, `supply and de
 
 ---
 
-## G. Vietnamese Academic Tells (§V1–§V8)
+## G. Vietnamese Academic Tells (§V1–§V12)
 
 ### V1. Mở đầu sáo rỗng theo bối cảnh
 Cut *"Trong bối cảnh hiện nay / toàn cầu hóa / kỷ nguyên số"*. Open with the specific research problem, policy, or dataset.
@@ -133,3 +133,15 @@ Replace *"mang tính chất đột phá/cấp thiết"* with direct verbs or con
 
 ### V8. Khẳng định quy nạp sáo
 Replace *"là minh chứng rõ nét cho..."* with *"kết quả từ [nguồn/bảng] cho thấy..."*.
+
+### V9. Mở đầu tiến bộ công thức
+Cut *"Với sự phát triển không ngừng / vượt bậc / nhanh chóng"*. Start directly with the technical constraint or empirical problem.
+
+### V10. Cụm từ suy diễn sáo
+Replace *"Từ đó có thể thấy"*, *"Từ đó cho thấy"*, *"Điều này cho thấy rằng"* with the specific mechanism or measured result.
+
+### V11. Đối lập hai vế máy móc
+Break forced *"Một mặt..., mặt khác..."* symmetry unless weighing two genuinely balanced empirical trade-offs.
+
+### V12. Khẳng định tất yếu rỗng
+Remove *"Không thể phủ nhận rằng"* and *"Cần thiết phải nhấn mạnh rằng"*; state the claim directly with supporting evidence.

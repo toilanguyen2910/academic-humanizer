@@ -25,7 +25,11 @@ def _clone_minimal_repo(dest: Path) -> Path:
         "SKILL.md",
         "README.md",
         "CHANGELOG.md",
+        "AGENTS.md",
+        "NOTICE",
+        "LICENSE",
         "package.json",
+        "pyproject.toml",
         "references",
         "scripts",
         "skills",
@@ -61,11 +65,57 @@ def test_broken_reference_link_fails(tmp_path: Path) -> None:
     repo = _clone_minimal_repo(tmp_path / "repo")
     skill_path = repo / "SKILL.md"
     skill_path.write_text(
-        skill_path.read_text(encoding="utf-8") + "\nSee references/nonexistent.md.\n",
+        skill_path.read_text(encoding="utf-8")
+        + "\nSee [the missing reference](references/nonexistent.md).\n",
         encoding="utf-8",
     )
     errors = vp.validate_repo(repo)
     assert any("references/nonexistent.md" in err for err in errors)
+
+
+def test_undocumented_pattern_implementation_fails(tmp_path: Path) -> None:
+    """A tell in the code but not in the catalogue must break the build."""
+    repo = _clone_minimal_repo(tmp_path / "repo")
+    engine = repo / "scripts" / "stylometry_audit.py"
+    engine.write_text(
+        engine.read_text(encoding="utf-8").replace(
+            '    (\n        "3",\n        "Sayings that sound deep",',
+            '    (\n        "99",\n        "Sayings that sound deep",',
+            1,
+        ),
+        encoding="utf-8",
+    )
+    errors = vp.validate_repo(repo)
+    assert any("99" in err for err in errors)
+
+
+def test_stale_vi_range_string_fails(tmp_path: Path) -> None:
+    repo = _clone_minimal_repo(tmp_path / "repo")
+    agents = repo / "AGENTS.md"
+    agents.write_text(
+        agents.read_text(encoding="utf-8").replace("§V1–§V16", "§V1–§V8"),
+        encoding="utf-8",
+    )
+    errors = vp.validate_repo(repo)
+    assert any("§V1–§V8" in err for err in errors)
+
+
+def test_third_party_import_outside_allowlist_fails(tmp_path: Path) -> None:
+    repo = _clone_minimal_repo(tmp_path / "repo")
+    stray = repo / "scripts" / "stray.py"
+    stray.write_text("import requests\n", encoding="utf-8")
+    errors = vp.validate_repo(repo)
+    assert any("requests" in err for err in errors)
+
+
+def test_undocumented_cli_flag_fails(tmp_path: Path) -> None:
+    repo = _clone_minimal_repo(tmp_path / "repo")
+    readme = repo / "README.md"
+    readme.write_text(
+        readme.read_text(encoding="utf-8") + "\n`--nonexistent-flag`\n", encoding="utf-8"
+    )
+    errors = vp.validate_repo(repo)
+    assert any("--nonexistent-flag" in err for err in errors)
 
 
 def test_word_budget_exceeded_fails(tmp_path: Path) -> None:

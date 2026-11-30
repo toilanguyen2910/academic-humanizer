@@ -1,6 +1,12 @@
 # Humanizer Patterns & Academic Register Overrides
 
-Adapted from `blader/humanizer` v4.0.0 (`§1–§26`) and extended with Vietnamese academic AI tells (`§V1–§V8`). Apply every pattern while preserving citations, exact data, quotes, and scholarly register.
+Adapted from `blader/humanizer` v4.0.0 (`§1–§26`) and extended with Vietnamese academic AI tells (`§V1–§V16`). Apply every pattern while preserving citations, exact data, quotes, and scholarly register.
+
+> **Coverage note.** The catalogue below defines 42 patterns. `scripts/stylometry_audit.py` machine-checks every Vietnamese tell (§V1–§V16) and the 18 English patterns with a reliable string signature. Pattern §7 is machine-checked structurally as `repeated_openers`. Patterns §2, §6, §10, §11, §19, §20, §24, and §26 need structural judgement a regex cannot make; the audit reports them under `manual_review_patterns` so they are never silently skipped. §V16 is an input-normalisation rule enforced by the engine itself, not a prose tell.
+
+> **Detector honesty.** None of these rules is a Turnitin setting. A supervised classifier does not read a word blacklist; it reads the distribution of token choices and the shape of the argument. Removing a connector or an em-dash is a *prose-quality* pass, not a detection-evasion pass. See [`turnitin-calibration.md`](turnitin-calibration.md).
+
+> **Direction of risk for second-language writers.** Any pass that makes prose *more uniform* — narrower vocabulary, regular sentence length, standardised paragraph shape — increases false-positive risk for a non-native author. Passes in this catalogue must never normalise toward regularity.
 
 ---
 
@@ -33,6 +39,8 @@ Break automatic rule-of-three noun strings ("efficiency, transparency, and accou
 ### 7. Repeated sentence openings
 Never open 3+ sentences in a row with the same subject or chained transitional adverbs (*Furthermore*, *Moreover*, *Additionally*, *Consequently*). Vary between subject-first, subordinate condition, prepositional anchor, and short verdict sentences.
 
+*Machine-checked as `repeated_openers`: a run of 3+ consecutive sentences whose first content word matches. Determiners, prepositions, and pronouns are skipped before comparison.*
+
 ### 8. Dashes as the universal connector
 Strip em dashes (`—`), en dashes (`–`), and spaced hyphens (` -- `) used as clause connectors unless matched to the author's sample rate. Replace with commas, parentheses, colons, or split into two uneven sentences. Keep hyphens inside compound modifiers and numeric page/year ranges (`pp. 41–59`) intact.
 
@@ -43,7 +51,7 @@ Strip em dashes (`—`), en dashes (`–`), and spaced hyphens (` -- `) used as 
 Hyphenate compound modifiers before a noun (`long-term effects`), drop the hyphen predicatively (`the effects are long term`). Keep standard dictionary hyphenations intact.
 
 ### 11. Passive voice and missing subjects
-- **Academic Override:** Keep passive voice in **Methods / Experimental Setup** where standard discipline style omits the actor ("Samples were centrifuged at 3,000 rpm"). Use active voice in **Introduction, Analysis, and Discussion** whenever naming the actor or study clarifies agency.
+- **Academic Override:** Keep passive voice in **Methods / Experimental Setup** where standard discipline style omits the actor ("Samples were centrifuged at 3,000 rpm"). Use active voice in **Introduction, Analysis, and Discussion** whenever naming the actor or study clarifies agency. *(Manual review — needs a parser; not machine-checked.)*
 
 ---
 
@@ -108,7 +116,7 @@ Do not re-define foundational textbook terms (`machine learning`, `supply and de
 
 ---
 
-## G. Vietnamese Academic Tells (§V1–§V15)
+## G. Vietnamese Academic Tells (§V1–§V16)
 
 > **Synonym-spinning warning:** Do not mechanically rotate technical terms or ordinary verbs (`tối ưu hóa`, `nâng cao`, `triển khai`) with rare synonyms to boost lexical diversity; artificial synonym rotation increases AI-paraphraser signatures (`MATTR` inflation) and hurts domain precision.
 
@@ -143,16 +151,26 @@ Cut *"Với sự phát triển không ngừng / vượt bậc / nhanh chóng"*. 
 Replace *"Từ đó có thể thấy"*, *"Từ đó cho thấy"*, *"Điều này cho thấy rằng"* with the specific mechanism or measured result.
 
 ### V11. Đối lập hai vế máy móc
-Break forced *"Một mặt..., mặt khác..."* symmetry unless weighing two genuinely balanced empirical trade-offs.
+**Mặc định GIỮ** khi hai vế đều được cân thật: mỗi vế có số liệu, dẫn chứng, hoặc điều kiện riêng. *"Một mặt… mặt khác…"* là cấu trúc chuẩn của phân tích chính sách cân bằng; xoá nó sẽ làm mất đối xứng mà bài cần.
+- **Chỉ sửa khi:** một vế rỗng — không có dẫn chứng, chỉ là câu đối cho đủ cặp.
+- *Yếu:* Một mặt hệ thống giúp tiết kiệm chi phí, mặt khác nó cũng có những ảnh hưởng nhất định.
+- *Giữ nguyên:* Một mặt, chi phí vận hành giảm 18% sau khi chuyển sang mô hình thuê bao; mặt khác, thời gian đào tạo nhân sự tăng gấp đôi trong hai quý đầu.
 
 ### V12. Khẳng định tất yếu rỗng
 Remove *"Không thể phủ nhận rằng"* and *"Cần thiết phải nhấn mạnh rằng"*; state the claim directly with supporting evidence.
 
 ### V13. Né động từ `là` và mượn uy tín không tên
-Replace *"được xem là"*, *"được coi là"*, *"hiện diện như một"* with direct *là* or specific functional verbs; replace *"chuyên gia cho rằng"*, *"các nhà nghiên cứu chỉ ra"*, *"báo cáo ngành chỉ ra"* with exact cited sources `(Author, Year)`.
+Quy tắc này tách làm hai, vì hai nửa có giá trị ngược nhau:
+- **V13a — mượn uy tín không tên (SỬA):** *"chuyên gia cho rằng"*, *"các nhà nghiên cứu chỉ ra"*, *"báo cáo ngành chỉ ra"* → thay bằng `(Author, Year)` cụ thể hoặc xoá khẳng định.
+- **V13b — né copula khi phân loại (SỬA):** *"được xem là một…"*, *"hiện diện như một…"* → dùng *là*.
+- **KHÔNG sửa:** *"được coi là"* / *"được xem là"* khi báo cáo một cách gọi còn tranh cãi mà tác giả không tự khẳng định. Đây là hedge hợp lệ, đúng theo [`academic-formats.md`](academic-formats.md) mục "Keep evidence-based uncertainty". Xoá nó sẽ làm phẳng một phân biệt nhận thức thật: *tôi thuật lại một cách gọi* ≠ *tôi khẳng định*. Quy tắc cũ mâu thuẫn với chính file academic-formats.
 
-### V14. Khuôn cầm canh và tối thượng sáo
-Cut dangling filler clauses (*"qua đó khẳng định..."*, *"nhằm mục đích nâng cao..."*) and unsupported superlatives (*"một trong những ... nhất"*). State the concrete result or comparative benchmark instead.
+### V14. Khuôn cầm canh
+Cut dangling filler clauses (*"qua đó khẳng định..."*, *"nhằm mục đích nâng cao..."*). State the concrete result or comparative benchmark instead.
+- **KHÔNG còn cấm** *"một trong những … nhất"*. Đây là tiếng Việt học thuật **đúng** cho so sánh có xếp hạng ("one of the most X"), không phải sáo ngữ. Quy tắc cũ ép tác giả nói tuyệt đối sai. Chỉ sửa khi **không có nguồn/bảng xếp hạng nào** — lúc đó mới là khoe chữ rỗng.
 
 ### V15. Từ vựng thổi phồng sáo tiếng Việt
 Purge unmistakable clichés (*"đánh dấu bước ngoặt"*, *"mở ra kỷ nguyên mới"*, *"tương lai tươi sáng"*, *"hướng đi đúng đắn"*, *"di sản bền vững"*, *"tiềm năng to lớn"*, *"ấn tượng khó quên"*, *"in đậm dấu ấn"*). Keep ordinary technical verbs (`tối ưu hóa`, `nâng cao`, `triển khai`, `ứng dụng`) untouched when used accurately.
+
+### V16. Dấu tiếng Việt không chuẩn hóa (NFC)
+Kiểm tra văn bản ở dạng **NFC** trước khi chấm tell. Bản NFD (macOS, Pages, một số công cụ xuất docx) làm mật độ dấu tụt dưới ngưỡng, khiến layer VI tắt im lặng. Đây là **rule chuẩn hoá đầu vào**, không phải tell về văn phong: engine tự chuẩn hoá NFC và phát cảnh báo `non_nfc_text` khi phát hiện văn bản gốc ở dạng phân rã.

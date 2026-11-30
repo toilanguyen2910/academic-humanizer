@@ -1,5 +1,82 @@
 # Changelog
 
+## 3.0.0
+
+A rebuild around what the detector actually measures, plus the debt that let
+documentation drift away from the code.
+
+**Breaking**
+
+- **`risk_score` is gone.** It saturated at 100 on the repository's own fixture, so every
+  improvement was invisible. The engine now reports four independent, length-normalised
+  bands: `rhythm`, `lexicon`, `esl_template`, `evidence`. `risk_level` is the worst axis.
+  If a consumer read `risk_score`, read `bands` instead.
+- **`INSUFFICIENT_DATA` no longer carries a score.** Previously a document under 300 words
+  reported the level "insufficient data" alongside a fully populated number.
+- **`V13` split into `V13a` (unnamed authority) and `V13b` (evasive classification copula).**
+- `_compute_mtld` returns `None` below 100 tokens rather than a value that read as perfect
+  diversity.
+
+**Engine**
+
+- Added machine checks for `§14`, `§15`, `§16`, `§17`, `§21`, `§25` and structural §7
+  (`repeated_openers`). The remaining nine patterns are reported under
+  `manual_review_patterns` instead of being silently skipped.
+- AI tells are deduplicated by family: "stands as a testament" was scored three times by
+  `§12` + `§13` + `§18` for four words.
+- AI tells are normalised per 300 words, matching what the calibration document promised.
+- Quotations and URLs are masked before tell scanning: the Protected Zone now wins over the
+  detector instead of the other way round.
+- Fixed `_compute_mtld`, which reset its type set per token and degenerated into the token
+  count.
+- Fixed APA narrative citations (`Tran and Le (2024)`) being reported as orphaned.
+- Fixed `**References**` (bold) not ending the reference section, and YAML closed with
+  `...` leaking front matter into the prose.
+- Added `mean_clause_depth`, `nominalisation_per_100w`, `zipf_slope`,
+  `function_word_share`/`entropy`, per-paragraph `evidence_density`, and
+  `esl_template` density.
+- Added `--baseline` for delta comparison against a prior draft of the same document.
+
+**Vietnamese**
+
+- **NFC normalisation.** A decomposed (NFD) Vietnamese file previously fell below the
+  diacritic threshold, was classified as English, and scored zero Vietnamese tells — a
+  silent total failure of the VI layer. It now normalises and warns `non_nfc_text`.
+- Language detection falls back to function-word share, so unaccented Vietnamese is
+  detected instead of being read as English.
+- Added Vietnamese multi-syllable segmentation: "trí tuệ nhân tạo" counted as four words,
+  inflating word counts and sentence length against English-calibrated thresholds.
+- **V11** no longer tells editors to break *"Một mặt…, mặt khác…"* by default; a balanced
+  two-sided analysis with measured trade-offs is correct Vietnamese.
+- **V13** no longer forces `là` over `được coi là` when reporting a contested label — that
+  contradicted `academic-formats.md`'s own hedge rule.
+- **V14** no longer bans *"một trong những … nhất"*, which is correct Vietnamese for a
+  ranked comparison.
+- V1 gained `toàn cầu hóa` / `kỷ nguyên số`, V4 gained `Tóm lại`, V6 gained `Ngoài ra`.
+- New rule **V16** documents the NFC requirement.
+- Added `tests/fixtures/vi_human_sample.md`, a negative fixture: legitimate Vietnamese
+  academic prose that must raise zero tells.
+
+**Docs**
+
+- `references/humanizer-patterns.md`, `references/turnitin-calibration.md`, and `AGENTS.md`
+  said `§V1–§V8` while the catalogue defined `§V1–§V15`. The stale range is fixed and the
+  validator now catches it.
+- Calibration targets no longer disagree with the code: 100 vs 300 words, "5+ per 300
+  words", paragraph CV 0.25 vs 0.18, starter diversity 0.75 vs 0.65.
+- Rewrote `SKILL.md` around evidence density and the second-language trap, and added an
+  explicit prohibition on passes that increase regularity.
+- README no longer claims the whole package is zero-dependency; Playwright is declared.
+
+**Packaging & CI**
+
+- Added `.github/workflows/ci.yml`, `pyproject.toml`, and a golden-file fixture. The
+  three "before pushing" gates were previously memory, not contract.
+- `validate-package.py` now checks docs↔code pattern parity, VI range strings, stdlib-only
+  imports, documented CLI flags, link resolution, and `agents/openai.yaml` parity — every
+  class of drift found in the 2026-11 audit.
+- `package.json` now carries a version so it participates in the version contract.
+
 ## 2.1.0
 
 - Bundled [`cathrynlavery/diagram-design`](https://github.com/cathrynlavery/diagram-design) (MIT) under `skills/diagram-design/` for publication-grade HTML/SVG architecture diagrams, ERDs, and charts.

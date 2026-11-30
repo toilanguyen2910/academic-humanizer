@@ -26,4 +26,39 @@ def test_diff_patterns_detects_added_removed_and_renamed() -> None:
     assert diff["added"] == [(27, "New Tell")]
     assert diff["removed"] == [(26, "Re-explaining what the reader knows")]
     assert diff["renamed"] == [(12, "Overused AI words", "Stock AI vocabulary")]
-    assert su.diff_patterns(local, local) == {"added": [], "removed": [], "renamed": []}
+    assert su.diff_patterns(local, local) == {
+        "added": [],
+        "removed": [],
+        "renamed": [],
+        "body_changed": [],
+    }
+
+
+def test_body_drift_is_detected_even_when_titles_match() -> None:
+    """An upstream rule whose content changed under an unchanged heading must surface."""
+    upstream = "### 12. Overused AI words\nEliminate delve, tapestry, and integral.\n"
+    local = "### 12. Overused AI words\nEliminate delve and tapestry.\n"
+    diff = su.diff_patterns(
+        su.parse_upstream_patterns(upstream)[1],
+        su.parse_upstream_patterns(local)[1],
+        su._extract_bodies(upstream),
+        su._extract_bodies(local),
+    )
+    assert diff["body_changed"], "body drift must be reported"
+    assert diff["body_changed"][0][0] == 12
+
+
+def test_academic_overrides_do_not_count_as_drift() -> None:
+    """Local Academic Override bullets are additions, not divergence from upstream."""
+    upstream = "### 11. Passive voice\nUse active voice.\n"
+    local = (
+        "### 11. Passive voice\nUse active voice.\n"
+        "- **Academic Override:** Keep passive in Methods.\n"
+    )
+    diff = su.diff_patterns(
+        su.parse_upstream_patterns(upstream)[1],
+        su.parse_upstream_patterns(local)[1],
+        su._extract_bodies(upstream),
+        su._extract_bodies(local),
+    )
+    assert diff["body_changed"] == []

@@ -1,0 +1,26 @@
+[project]
+name = "academic-humanizer"
+version = "3.0.0"
+description = "Academic writing, editing, and stylometric auditing skill for essays and research reports."
+requires-python = ">=3.11"
+license = { text = "MIT" }
+readme = "README.md"
+dependencies = []
+
+[project.optional-dependencies]
+# Only skills/diagram-design/scripts/export_png.py and export_pdf.py import this.
+# The diagram skill degrades gracefully when it is absent.
+diagrams = ["playwright>=1.40"]
+test = ["pytest>=7"]
+
+[project.urls]
+Homepage = "https://github.com/toilanguyen2910/academic-humanizer"
+Repository = "https://github.com/toilanguyen2910/academic-humanizer"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"

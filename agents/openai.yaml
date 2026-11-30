@@ -1,4 +1,8 @@
-interface:
-  display_name: "Academic Humanizer"
-  short_description: "Draft and humanize essays and reports in your own academic voice"
-  default_prompt: "Use $academic-humanizer to draft or refine this essay in my voice while keeping citations and facts intact."
+display_name: Academic Humanizer
+short_description: Draft and humanize academic essays and research reports so the prose could only have been written by this author about this material
+license: MIT
+default_prompt: |
+  Use the $academic-humanizer skill to audit this draft. Run
+  `python scripts/stylometry_audit.py <file> --json`, report the four bands
+  (rhythm, lexicon, esl_template, evidence), list the evidence-starved
+  paragraphs, and rewrite only the flagged spans without adding regularity.

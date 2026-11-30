@@ -27,10 +27,49 @@ def parse_upstream_patterns(markdown_text: str) -> tuple[str | None, dict[int, s
     return version, patterns
 
 
+def _extract_bodies(markdown_text: str) -> dict[int, str]:
+    """Return the body text under each `### N.` heading, normalised for comparison.
+
+    Comparing headings alone cannot detect an upstream rule whose *content* changed
+    underneath an unchanged title, which is the most likely kind of drift.
+    """
+    bodies: dict[int, str] = {}
+    current: int | None = None
+    lines: list[str] = []
+    for line in markdown_text.splitlines():
+        m = re.match(r"^### ([0-9]+)\. ", line)
+        if m:
+            if current is not None:
+                bodies[current] = _normalise_body("\n".join(lines))
+            current = int(m.group(1))
+            lines = []
+            continue
+        if current is not None and re.match(r"^#{1,3} ", line):
+            bodies[current] = _normalise_body("\n".join(lines))
+            current = None
+            lines = []
+            continue
+        if current is not None:
+            lines.append(line)
+    if current is not None:
+        bodies[current] = _normalise_body("\n".join(lines))
+    return bodies
+
+
+def _normalise_body(text: str) -> str:
+    """Strip local academic-override additions so upstream comparison is like-for-like."""
+    text = re.sub(r"(?ms)^\s*-\s+\*\*Academic Override:.*?(?=^\s*-\s+\*\*|\Z)", "", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    return text
+
+
 def diff_patterns(
-    upstream: dict[int, str], local: dict[int, str]
+    upstream: dict[int, str],
+    local: dict[int, str],
+    upstream_bodies: dict[int, str] | None = None,
+    local_bodies: dict[int, str] | None = None,
 ) -> dict[str, list[tuple]]:
-    """Compute added, removed, and renamed pattern headings."""
+    """Compute added, removed, renamed, and body-changed pattern headings."""
     added = [(k, upstream[k]) for k in sorted(upstream.keys() - local.keys())]
     removed = [(k, local[k]) for k in sorted(local.keys() - upstream.keys())]
     renamed = [
@@ -38,7 +77,21 @@ def diff_patterns(
         for k in sorted(upstream.keys() & local.keys())
         if local[k] != upstream[k]
     ]
-    return {"added": added, "removed": removed, "renamed": renamed}
+    body_changed: list[tuple] = []
+    if upstream_bodies and local_bodies:
+        for k in sorted(upstream_bodies.keys() & local_bodies.keys()):
+            up = upstream_bodies[k]
+            lo = local_bodies[k]
+            if not up or not lo:
+                continue
+            if up != lo:
+                body_changed.append((k, up[:120], lo[:120]))
+    return {
+        "added": added,
+        "removed": removed,
+        "renamed": renamed,
+        "body_changed": body_changed,
+    }
 
 
 def _load_source(source_file: Path | None, source_url: str) -> str:
@@ -68,11 +121,16 @@ def main(argv: list[str] | None = None) -> int:
 
     version, upstream_patterns = parse_upstream_patterns(upstream_md)
     _, local_patterns = parse_upstream_patterns(local_md)
-    diff = diff_patterns(upstream_patterns, local_patterns)
+    diff = diff_patterns(
+        upstream_patterns,
+        local_patterns,
+        _extract_bodies(upstream_md),
+        _extract_bodies(local_md),
+    )
 
     if not any(diff.values()):
         ver_label = f"v{version}" if version else "upstream"
-        print(f"In sync with {ver_label} ({len(local_patterns)} patterns)")
+        print(f"In sync with {ver_label} ({len(local_patterns)} patterns, headings and bodies)")
         return 0
 
     print(f"Upstream pattern drift detected (upstream v{version or 'unknown'}):")
@@ -82,6 +140,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  - Removed §{num}: {title}")
     for num, old_title, new_title in diff["renamed"]:
         print(f"  ~ Renamed §{num}: {old_title!r} -> {new_title!r}")
+    for num, up, lo in diff["body_changed"]:
+        print(f"  ! Body changed §{num}:")
+        print(f"      upstream: {up}...")
+        print(f"      local   : {lo}...")
     return 1
 
 

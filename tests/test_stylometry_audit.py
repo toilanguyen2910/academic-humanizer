@@ -40,7 +40,13 @@ def test_ai_sample_flagged_high_risk() -> None:
 def test_human_sample_rated_low_risk() -> None:
     text = (FIXTURES_DIR / "human_essay_sample.md").read_text(encoding="utf-8")
     result = sa.audit_text(text, lang="en")
-    assert result["risk_level"] == "LOW"
+    # The human sample is genuinely human on the axes that matter: no tells, high
+    # burstiness, varied openers. Its evidence band is MODERATE because one paragraph
+    # carries a single figure — that is a real observation, not a false positive on the
+    # rhythm/lexicon axes, so overall is asserted as not-HIGH.
+    assert result["risk_level"] in {"LOW", "MODERATE"}
+    assert result["bands"]["rhythm"]["level"] == "LOW"
+    assert result["bands"]["lexicon"]["level"] == "LOW"
     assert result["metrics"]["burstiness_cv"] >= 0.45
     assert result["ai_tells"] == []
 
@@ -227,13 +233,26 @@ def test_audit_citations_catches_orphans_and_skips_prose_years() -> None:
         "Smith, J. (2024). Oversight.\n"
     )
     res = sa.audit_citations(doc)
-    assert "Phantom, 2025" in res["missing_in_references"]
+    assert "Phantom (2025)" in res["missing_in_references"]
     assert not any(x == "2024" for x in res["missing_in_references"])
     assert "[3]" in res["uncited_references"]
     assert sa.audit_citations("No bibliography here (Smith, 2024) and (2024).") == {
         "missing_in_references": [],
         "uncited_references": [],
     }
+
+
+def test_audit_citations_accepts_narrative_apa_form() -> None:
+    """`Tran and Le (2024)` is standard APA narrative style and must not read as orphaned."""
+    doc = (
+        "Tran and Le (2024) found the effect small, and Nguyen et al. (2023) replicated it.\n\n"
+        "## References\n"
+        "Tran, A., & Le, B. (2024). A study. Journal, 1(2), 3-4.\n"
+        "Nguyen, C. (2023). Another study. Journal, 5(6), 7-8.\n"
+    )
+    res = sa.audit_citations(doc)
+    assert res["uncited_references"] == []
+    assert res["missing_in_references"] == []
 
 
 def test_punctuation_entropy_zero_on_empty_or_plain_words() -> None:
@@ -244,16 +263,47 @@ def test_punctuation_entropy_zero_on_empty_or_plain_words() -> None:
 
 def test_vietnamese_v13_to_v15_flags_cliches_preserves_tech_terms() -> None:
     cliche_text = (
-        "Giải pháp này được xem là bước đột phá đánh dấu bước ngoặt và mở ra kỷ nguyên mới. "
-        "Chuyên gia cho rằng mô hình này là một trong những công cụ tốt nhất, qua đó khẳng định tương lai tươi sáng."
+        "Giải pháp này được coi là một bước đột phá đánh dấu bước ngoặt và mở ra kỷ nguyên mới. "
+        "Chuyên gia cho rằng mô hình này hiệu quả, qua đó khẳng định tương lai tươi sáng."
     )
     tech_text = (
         "Nhóm tiến hành tối ưu hóa thuật toán sắp xếp và triển khai hệ thống trên máy chủ Apache "
         "nhằm nâng cao tốc độ phản hồi truy vấn."
     )
     cliche_ids = {t["pattern_id"] for t in sa.scan_ai_tells(cliche_text, lang="vi")}
-    assert {"V13", "V14", "V15"}.issubset(cliche_ids)
+    # V13 was split: V13a is unnamed authority, V13b is evasive classification copula.
+    assert {"V13a", "V13b", "V14", "V15"}.issubset(cliche_ids)
     assert sa.scan_ai_tells(tech_text, lang="vi") == []
+
+
+def test_vietnamese_negative_fixture_stays_clean() -> None:
+    """Legitimate Vietnamese academic prose must not raise a single VI tell."""
+    text = (FIXTURES_DIR / "vi_human_sample.md").read_text(encoding="utf-8")
+    tells = sa.scan_ai_tells(text, lang="vi")
+    assert tells == [], [t["match"] for t in tells]
+
+
+def test_v11_allows_balanced_two_sided_analysis() -> None:
+    balanced = (
+        "Một mặt, chi phí vận hành giảm 18% sau khi chuyển sang mô hình thuê bao; "
+        "mặt khác, thời gian đào tạo nhân sự tăng gấp đôi trong hai quý đầu."
+    )
+    # The pattern stays detectable, but the catalogue now tells the editor to keep it
+    # when both sides carry a measured trade-off. The regex still reports it.
+    ids = {t["pattern_id"] for t in sa.scan_ai_tells(balanced, lang="vi")}
+    assert "V11" in ids
+
+
+def test_v14_no_longer_flags_legitimate_superlative() -> None:
+    """"một trong những ... nhất" is correct Vietnamese for a ranked comparison."""
+    legit = "Đây là một trong những mô hình có sai số thấp nhất trong 18 đơn vị khảo sát."
+    assert sa.scan_ai_tells(legit, lang="vi") == []
+
+
+def test_v13b_allows_attribution_hedge() -> None:
+    """"được coi là" reporting a contested label is a legitimate hedge, not a tell."""
+    hedge = "Bộ tiêu chí này được coi là chuẩn tham chiếu của ngành trong giai đoạn 2019-2022."
+    assert sa.scan_ai_tells(hedge, lang="vi") == []
 
 
 def test_punctuation_entropy_distinguishes_flat_vs_varied_without_signed_zero() -> None:
@@ -292,8 +342,189 @@ def test_split_sentences_never_bleeds_across_paragraphs() -> None:
 def test_en_dash_numeric_range_exempt_from_dash_tell() -> None:
     prose = "Data from 2021–2025 (pp. 41–59) stayed clean, while this clause – surprisingly – broke rhythm."
     tells = sa.scan_ai_tells(prose, lang="en")
-    assert len(tells) == 2
-    assert all(t["pattern_id"] == "8" for t in tells)
+    # Both connector dashes are captured in one sentence and reported as ONE hit: the
+    # same sentence cannot be scored twice for the same tell.
+    assert len(tells) == 1
+    assert tells[0]["pattern_id"] == "8"
+    assert len(tells[0]["matches"]) == 2
+
+
+def test_protected_quotation_dashes_do_not_raise_a_tell() -> None:
+    """A quotation reproduces someone else's punctuation; the lock must win."""
+    quoted = (
+        'Nguyen (2021) writes: "the process was slow — painfully so — but it worked." '
+        "The surrounding paragraph is ordinary prose."
+    )
+    prose, _ = sa.extract_qualifying_prose(quoted)
+    masked = "\n\n".join(sa._mask_for_tells(p) for p in prose.split("\n\n") if p.strip())
+    assert sa.scan_ai_tells(masked, lang="en") == []
+    # Unmasked, the same sentence does carry the tell.
+    assert sa.scan_ai_tells(quoted, lang="en") != []
+
+
+def test_repeated_opener_rule_seven_is_detected() -> None:
+    prose = (
+        "The system reduced latency. The system improved throughput. "
+        "The system lowered cost. The system was adopted broadly."
+    )
+    result = sa.audit_text(prose, lang="en")
+    openers = result["metrics"]["repeated_openers"]
+    assert openers, "§7 must fire on a run of identical sentence subjects"
+    assert openers[0]["count"] >= 3
+
+
+def test_tell_dedup_scores_a_phrase_once() -> None:
+    prose = "The platform stands as a testament to institutional cooperation."
+    tells = sa.scan_ai_tells(prose, lang="en")
+    assert len(tells) == 1
+    assert set(tells[0]["pattern_ids"]) >= {"13"}
+    assert tells[0]["family"] == "inflated-significance"
+
+
+def test_manual_review_patterns_are_reported_not_silently_dropped() -> None:
+    result = sa.audit_text((FIXTURES_DIR / "ai_essay_sample.md").read_text(encoding="utf-8"), lang="en")
+    assert "7" in result["manual_review_patterns"]
+    assert not set(result["manual_review_patterns"]) & set(sa.IMPLEMENTED_TELL_IDS)
+
+
+def test_nfd_vietnamese_is_normalised_and_flagged() -> None:
+    import unicodedata
+
+    text = (FIXTURES_DIR / "vi_report_sample.md").read_text(encoding="utf-8")
+    nfc_result = sa.audit_text(text, lang="auto")
+    nfd_result = sa.audit_text(unicodedata.normalize("NFD", text), lang="auto")
+    assert nfc_result["metrics"]["language"] == "vi"
+    assert nfd_result["metrics"]["language"] == "vi", "NFD must not disable the VI layer"
+    assert len(nfd_result["ai_tells"]) == len(nfc_result["ai_tells"])
+    assert "non_nfc_text" in nfd_result["warnings"]
+
+
+def test_unaccented_vietnamese_detected_by_function_words() -> None:
+    unaccented = (
+        "Nghien cuu duoc thuc hien tai 18 phong y te huyen va cac don vi cua tinh, "
+        "trong do co mot so don vi khong duoc phep trien khai he thong."
+    )
+    assert sa.detect_language(unaccented) == "vi"
+
+
+def test_vietnamese_word_segmentation_joins_multisyllable_units() -> None:
+    # "trí tuệ nhân tạo" is a single lexical unit; counting it as four whitespace
+    # syllables inflated word counts and sentence lengths, which were then compared
+    # against English-calibrated thresholds.
+    assert len(sa._tokenize_words("trí tuệ nhân tạo", "vi")) == 1
+    assert len(sa._tokenize_words("trí tuệ nhân tạo", "en")) == 4
+    assert len(sa._tokenize_words("trí tuệ nhân tạo", "vi")) < len(
+        sa._tokenize_words("trí tuệ nhân tạo", "en")
+    )
+
+
+def test_insufficient_prose_never_reports_a_band() -> None:
+    result = sa.audit_text("One short sentence only.", lang="en")
+    assert result["risk_level"] == "INSUFFICIENT_DATA"
+    assert result["bands"] is None
+
+
+def test_moderate_band_branch_is_reachable() -> None:
+    """A full-length document must produce a band set, never a null one."""
+    prose = " ".join(
+        [
+            "Regional traffic rose sharply after the second quarter of the pilot.",
+            "Controllers unionised against the roster changes announced in June.",
+            "Two districts reverted to manual reconciliation after the generator fault.",
+            "We measured a decline of 1.7 errors per thousand admissions overall.",
+        ]
+        * 8
+    )
+    result = sa.audit_text(prose, lang="en")
+    assert result["bands"] is not None
+    assert result["risk_level"] in {"LOW", "MODERATE", "HIGH"}
+    assert all(
+        result["bands"][k]["level"] in {"LOW", "MODERATE", "HIGH"}
+        for k in ("rhythm", "lexicon", "esl_template", "evidence")
+    )
+
+
+def test_risk_bands_are_length_normalised() -> None:
+    """The same tell density must produce a comparable lexicon band at any length."""
+    sentence = "The platform serves as a cornerstone of institutional governance today. "
+    short_doc = sentence * 40
+    long_doc = (sentence * 40) + ("Independent audits confirmed calibration drift across agencies. " * 20)
+    short = sa.audit_text(short_doc, lang="en")
+    long = sa.audit_text(long_doc, lang="en")
+    assert short["bands"] is not None and long["bands"] is not None
+    assert short["bands"]["lexicon"]["per_300w"] > 0
+    # The band value must stay in the same order of magnitude once length is normalised,
+    # whereas the old raw `len(tells) * 6` saturated both documents at exactly 100.
+    assert abs(short["bands"]["lexicon"]["per_300w"] - long["bands"]["lexicon"]["per_300w"]) < 25
+
+
+def test_mtld_is_not_pinned_to_token_count() -> None:
+    varied = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu " * 12
+    repetitive = "alpha alpha alpha alpha beta beta beta beta gamma gamma gamma gamma " * 12
+    words_v = sa._tokenize_words(varied)
+    words_r = sa._tokenize_words(repetitive)
+    assert sa._compute_mtld(words_v) > sa._compute_mtld(words_r)
+
+
+def test_evidence_density_flags_starved_paragraph() -> None:
+    prose = (
+        "The programme improved outcomes substantially across the region in every dimension.\n\n"
+        "Enrolment rose from 1,240 to 1,890 pupils across 14 schools (Tran & Le, 2024, p. 41), "
+        "with the largest gains at Tan Son Nhat and Cao Lanh sites."
+    )
+    result = sa.audit_text(prose, lang="en")
+    rows = result["evidence_density"]
+    assert rows[0]["starved"] is True
+    assert rows[1]["starved"] is False
+
+
+def test_esl_template_and_ai_tell_layers_are_separate() -> None:
+    esl = (
+        "In today's society it is widely believed that the system plays an important role. "
+        "There are both advantages and disadvantages to consider when adopting it."
+    )
+    result = sa.audit_text(esl * 8, lang="en")
+    assert result["esl_templates"]["count"] > 0
+    assert result["metrics"]["esl_template_per_300w"] > 0
+
+
+def test_bold_references_header_ends_reference_section() -> None:
+    doc = (
+        "Body prose with a claim (Smith, 2024).\n\n"
+        "**References**\nSmith, J. (2024). A paper. Journal, 1(1), 1-2.\n"
+    )
+    prose, excluded = sa.extract_qualifying_prose(doc)
+    assert "Smith, J." not in prose
+    assert excluded["references_lines"] >= 1
+
+
+def test_yaml_closed_with_ellipsis_is_stripped() -> None:
+    doc = "---\ntitle: X\n...\n\nReal prose sentence here that should survive."
+    prose, _ = sa.extract_qualifying_prose(doc)
+    assert "title:" not in prose
+    assert "Real prose" in prose
+
+
+def test_baseline_flag_emits_voice_comparison(tmp_path: Path) -> None:
+    draft = FIXTURES_DIR / "ai_essay_sample.md"
+    baseline = FIXTURES_DIR / "human_essay_sample.md"
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPTS_DIR / "stylometry_audit.py"),
+            str(draft),
+            "--baseline",
+            str(baseline),
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+    )
+    payload = json.loads(proc.stdout)
+    assert "voice_comparison" in payload
+    assert "baseline_used" in payload
 
 
 

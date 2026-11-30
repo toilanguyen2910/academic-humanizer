@@ -9,6 +9,7 @@ import math
 import re
 import statistics
 import sys
+import unicodedata
 import zipfile
 import xml.etree.ElementTree as ET
 from collections import Counter
@@ -18,27 +19,37 @@ DISCLAIMER = (
     "Heuristic stylometric risk proxy (not Turnitin's proprietary detector)."
 )
 MIN_PROSE_WORDS = 300
+_MTLD_MIN_TOKENS = 100
 DOT_PLACEHOLDER = "\x00"
 
+# Turnitin reports paragraph- and sentence-level judgements, so the paragraph is the
+# unit that actually moves a document percentage. Everything downstream is per-paragraph.
 _ABBREV_RE = re.compile(
     r"\b(?:et al|Fig|Eq|Dr|Prof|Mr|Ms|Mrs|e\.g|i\.e|vs|No|Vol|Ch|pp|p|St|[A-Z])\.",
     re.UNICODE,
 )
 _DECIMAL_RE = re.compile(r"(?<=\d)\.(?=\d)")
 _REF_HEADER_RE = re.compile(
-    r"(?im)^#{1,6}\s*(?:references|bibliography|works cited|tài liệu tham khảo)\b"
+    r"(?im)^(?:#{1,6}\s*|\*\*)?\s*(?:references|bibliography|works cited|tài liệu tham khảo)\b"
 )
-_WORD_RE = re.compile(r"[^\W_]+(?:['’-][^\W_]+)*", re.UNICODE)
+_WORD_RE = re.compile(r"[^\W_]+(?:[’\-][^\W_]+)*", re.UNICODE)
 
-# (pattern_id, category, lang_scope, compiled_regex)
+# ---------------------------------------------------------------------------
+# Tell rules.
+#
+# The `implemented` set is deliberately explicit. The catalogue in
+# references/humanizer-patterns.md defines 41 patterns; those without a regex here are
+# surfaced to the caller as `manual_review_patterns` instead of being silently ignored.
+# `validate-package.py` enforces that the two sets partition the catalogue exactly.
+# ---------------------------------------------------------------------------
 _TELL_RULES: tuple[tuple[str, str, str, re.Pattern[str]], ...] = (
     (
         "1",
         "Not X but Y",
         "en",
         re.compile(
-            r"\b(?:not only\b.{1,90}?\bbut\s+also|not just\b.{1,90}?\b(?:but|it['’]?s)|"
-            r"not merely\b.{1,90}?\b(?:but|it['’]?s|they)|does not mean\b.{1,80}?\bit means)\b",
+            r"\b(?:not only\b.{1,90}?\bbut\s+also|not just\b.{1,90}?\b(?:but|it[’']?s)|"
+            r"not merely\b.{1,90}?\b(?:but|it[’']?s|they)|does not mean\b.{1,80}?\bit means)\b",
             re.IGNORECASE,
         ),
     ),
@@ -57,8 +68,8 @@ _TELL_RULES: tuple[tuple[str, str, str, re.Pattern[str]], ...] = (
         "Staged run-up before the point",
         "en",
         re.compile(
-            r"\b(?:let['’]?s dive into|let['’]?s explore|here['’]?s what you need to know|"
-            r"here['’]?s the thing|without further ado)\b",
+            r"\b(?:let[’']?s dive into|let[’']?s explore|here[’']?s what you need to know|"
+            r"here[’']?s the thing|without further ado)\b",
             re.IGNORECASE,
         ),
     ),
@@ -91,7 +102,7 @@ _TELL_RULES: tuple[tuple[str, str, str, re.Pattern[str]], ...] = (
             r"intricate|intricacies|underscore[sd]?|showcase[sd]?|garner(?:ed|s)?|"
             r"testament|transformative|groundbreaking|meticulous(?:ly)?|"
             r"evolving landscape|foster(?:ing|ed|s)?|leverage[sd]?|streamline[sd]?|"
-            r"empower(?:ing|ed|s)?|quietly)\b",
+            r"empower(?:ing|ed|s)?|crucial|vibrant|enduring|quietly)\b",
             re.IGNORECASE,
         ),
     ),
@@ -102,7 +113,46 @@ _TELL_RULES: tuple[tuple[str, str, str, re.Pattern[str]], ...] = (
         re.compile(
             r"\b(?:stands as a testament|plays a (?:crucial|key|pivotal) role|"
             r"faces both challenges and opportunities|enduring legacy|"
-            r"marking a pivotal|in conclusion,)\b",
+            r"marking a pivotal)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "14",
+        "Vague connection or association",
+        "en",
+        re.compile(
+            r"\bis (?:associated|linked|tied) (?:with|to)\b|\bin connection with\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "15",
+        "Shallow -ing phrases",
+        "en",
+        re.compile(
+            r",\s+(?:underscoring|highlighting|fostering|emphasizing|reflecting|"
+            r"showcasing|demonstrating|illustrating)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "16",
+        "Sales language",
+        "en",
+        re.compile(
+            r"\b(?:stunning|breathtaking|renowned|profound|world-class|"
+            r"cutting-edge|unparalleled|state-of-the-art)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "17",
+        "Borrowed authority",
+        "en",
+        re.compile(
+            r"\b(?:experts|observers|analysts|industry reports|researchers)\s+"
+            r"(?:argue|note|suggest|say|believe|agree)\b",
             re.IGNORECASE,
         ),
     ),
@@ -111,7 +161,18 @@ _TELL_RULES: tuple[tuple[str, str, str, re.Pattern[str]], ...] = (
         "Avoiding is/are/has",
         "en",
         re.compile(
-            r"\b(?:serves as a|functions as a|stands as a|represents a\b.{0,30}\bshift)\b",
+            r"\b(?:serves|functions) as (?:an?|the)\b|\bstands as (?:an?|the)\b|"
+            r"\brepresents a\b.{0,30}\bshift\b|\b(?:boasts|features) a\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "21",
+        "Casual contractions in formal prose",
+        "en",
+        re.compile(
+            r"\b(?:it’s|it's|don’t|don't|won’t|won't|can’t|can't|isn’t|isn't|"
+            r"aren’t|aren't|doesn’t|doesn't|didn’t|didn't)\b",
             re.IGNORECASE,
         ),
     ),
@@ -133,7 +194,17 @@ _TELL_RULES: tuple[tuple[str, str, str, re.Pattern[str]], ...] = (
             re.IGNORECASE,
         ),
     ),
-    ("V1", "VI staged context opener", "vi", re.compile(r"\btrong bối cảnh hiện nay\b", re.IGNORECASE)),
+    (
+        "25",
+        "Writing about the document",
+        "en",
+        re.compile(
+            r"\b(?:this (?:section|paper|chapter) is organized|as mentioned (?:above|earlier)|"
+            r"as (?:we )?(?:have )?seen (?:above|earlier))\b",
+            re.IGNORECASE,
+        ),
+    ),
+    ("V1", "VI staged context opener", "vi", re.compile(r"\btrong bối cảnh (?:hiện nay|toàn cầu hóa|kỷ nguyên số)\b", re.IGNORECASE)),
     (
         "V2",
         "VI not-only-but-also template",
@@ -150,7 +221,7 @@ _TELL_RULES: tuple[tuple[str, str, str, re.Pattern[str]], ...] = (
         "V4",
         "VI stock academic summary",
         "vi",
-        re.compile(r"\b(?:nhìn chung|tổng kết lại)\b", re.IGNORECASE),
+        re.compile(r"\b(?:nhìn chung|tổng kết lại|tóm lại)\b", re.IGNORECASE),
     ),
     (
         "V5",
@@ -162,7 +233,7 @@ _TELL_RULES: tuple[tuple[str, str, str, re.Pattern[str]], ...] = (
         "V6",
         "VI chained transitional adverbs",
         "vi",
-        re.compile(r"\b(?:bên cạnh đó|thêm vào đó|hơn thế nữa)\b", re.IGNORECASE),
+        re.compile(r"\b(?:bên cạnh đó|thêm vào đó|hơn thế nữa|ngoài ra)\b", re.IGNORECASE),
     ),
     ("V7", "VI filler nominalization", "vi", re.compile(r"\bmang tính chất\b", re.IGNORECASE)),
     ("V8", "VI inflated evidence claim", "vi", re.compile(r"\blà minh chứng rõ nét\b", re.IGNORECASE)),
@@ -191,23 +262,27 @@ _TELL_RULES: tuple[tuple[str, str, str, re.Pattern[str]], ...] = (
         re.compile(r"\b(?:cần thiết phải nhấn mạnh rằng|không thể phủ nhận rằng)\b", re.IGNORECASE),
     ),
     (
-        "V13",
-        "VI evasive copula or unnamed authority",
+        "V13a",
+        "VI unnamed authority",
         "vi",
         re.compile(
-            r"\b(?:được xem là|được coi là|hiện diện như một|"
-            r"chuyên gia cho rằng|các nhà nghiên cứu chỉ ra|báo cáo ngành chỉ ra)\b",
+            r"\b(?:chuyên gia cho rằng|các nhà nghiên cứu chỉ ra|báo cáo ngành chỉ ra)\b",
             re.IGNORECASE,
         ),
     ),
     (
+        "V13b",
+        "VI evasive classification copula",
+        "vi",
+        re.compile(r"\b(?:được (?:xem|coi) là một|hiện diện như một)\b", re.IGNORECASE),
+    ),
+    (
         "V14",
-        "VI filler transition or superlative template",
+        "VI filler transition",
         "vi",
         re.compile(
             r"\b(?:qua đó (?:khẳng định|góp phần|nhấn mạnh|đề cao)|"
-            r"nhằm mục đích (?:nâng cao|khẳng định)|"
-            r"một trong những\b.{1,50}?\bnhất)\b",
+            r"nhằm mục đích (?:nâng cao|khẳng định))\b",
             re.IGNORECASE,
         ),
     ),
@@ -223,6 +298,23 @@ _TELL_RULES: tuple[tuple[str, str, str, re.Pattern[str]], ...] = (
     ),
 )
 
+# Regex-metadata per rule, used for dedup grouping and for the catalogue cross-check.
+IMPLEMENTED_TELL_IDS: frozenset[str] = frozenset(rule[0] for rule in _TELL_RULES)
+MANUAL_REVIEW_IDS: tuple[str, ...] = (
+    "2", "6", "7", "10", "11", "19", "20", "24", "26",
+)
+
+# Substitutional spellings that all express the same underlying tell. Without this map a
+# single phrase such as "stands as a testament" is scored three times (§12 testament,
+# §13 stands as a testament, §18 stands as a) — 18 points for four words.
+_TELL_FAMILIES: dict[str, str] = {
+    "3": "inflated-significance",
+    "12": "inflated-significance",
+    "13": "inflated-significance",
+    "16": "inflated-significance",
+    "18": "inflated-significance",
+}
+
 _EN_CONNECTOR_RE = re.compile(
     r"^(?:furthermore|moreover|additionally|consequently)\b", re.IGNORECASE
 )
@@ -230,7 +322,72 @@ _VI_CONNECTOR_RE = re.compile(
     r"^(?:bên cạnh đó|thêm vào đó|hơn thế nữa|ngoài ra)\b", re.IGNORECASE
 )
 _CONTRACTION_RE = re.compile(
-    r"\b[A-Za-z]+['’](?:t|s|re|ve|ll|d|m)\b", re.IGNORECASE
+    r"\b[A-Za-z]+[’'](?:t|s|re|ve|ll|d|m)\b", re.IGNORECASE
+)
+
+# Two-part Vietnamese function words are single lexical units, not two. Splitting on
+# whitespace ("trí tuệ nhân tạo" -> 4 words) inflates qualifying_words and sentence
+# length, which are then compared against English-calibrated thresholds.
+_VI_MULTISYLLABLE = {
+    "ăn uống", "bàn ghế", "báo cáo", "bản chất", "bản đồ", "bàn luận", "bảo vệ", "bằng cấp",
+    "biện pháp", "biến đổi", "biểu hiện", "bình đẳng", "buổi sáng", "cách mạng", "cải cách",
+    "cảm biến", "căn cứ", "cấu trúc", "cần thiết", "câu hỏi", "chăm sóc", "chính sách",
+    "chính phủ", "chi phí", "chỉ số", "chủ đạo", "chủ nghĩa", "chủ thể", "chuyển đổi",
+    "chuyển giao", "chứng cứ", "cơ sở", "cơ chế", "công cụ", "công nghệ", "công nhân",
+    "cơ hội", "cơ quan", "cư dân", "cứu trợ", "dân số", "dân trí", "dịch bệnh", "dịch vụ",
+    "doanh nghiệp", "doanh thu", "đặc điểm", "đặc trưng", "đại diện", "đại học", "đánh giá",
+    "đảm bảo", "đơn vị", "đô thị", "đối tượng", "độ chính xác", "độc lập", "đồng bằng",
+    "đồng nghiệp", "động lực", "đầu tư", "đề xuất", "dự án", "điều kiện", "điều tra",
+    "định hướng", "đời sống", "đường lối", "gia đình", "gia tăng", "giải pháp", "giải thích",
+    "giáo dục", "giáo viên", "giới tính", "giới thiệu", "giao dịch", "hàng hóa", "hệ thống",
+    "hiệu quả", "hiệu suất", "hiện đại", "hình thức", "hợp tác", "học sinh", "học thuyết",
+    "hoạt động", "hội đồng", "hôn nhân", "khách hàng", "kế hoạch", "kết cấu", "kết quả",
+    "kết luận", "kết nối", "khoa học", "khó khăn", "khu vực", "khủng hoảng", "kinh doanh",
+    "kinh nghiệm", "kinh tế", "lao động", "lãnh đạo", "liên kết", "liên quan", "lợi ích",
+    "luật pháp", "lực lượng", "lý luận", "mã hóa", "máy móc", "máy tính", "mặt khác",
+    "mặt trời", "mô hình", "mô-men", "mục tiêu", "mức độ", "ngành nghề", "ngân hàng",
+    "ngân sách", "nghiên cứu", "nguyên nhân", "nguồn lực", "nguyện vọng", "nhân khẩu",
+    "nhân lực", "nhân viên", "nhận thức", "nhân tố", "nhân văn", "nhiệm vụ", "nhóm tuổi",
+    "nhịp độ", "niềm tin", "nông nghiệp", "phân tích", "phân phối", "pháp luật", "phát triển",
+    "phát hiện", "phương pháp", "phương thức", "phương tiện", "quan hệ", "quản lý", "quản trị",
+    "quần chúng", "quốc gia", "quốc tế", "quy định", "quy trình", "quy mô", "quyền lực",
+    "sáng kiến", "sản phẩm", "sản xuất", "so sánh", "song song", "số liệu", "sở hữu",
+    "suy luận", "tác động", "tài chính", "tài liệu", "tài nguyên", "tâm lý", "tập đoàn",
+    "tập thể", "tế bào", "thanh niên", "thành phần", "thị trường", "thể chế", "thể loại",
+    "thiết bị", "thiết kế", "thiết lập", "thí nghiệm", "thời gian", "thông tin", "thống kê",
+    "thương mại", "thực hiện", "thực tế", "thực trạng", "tiếp cận", "tiếp theo", "tiêu chuẩn",
+    "tiêu dùng", "tín dụng", "tính chất", "tính toán", "tình hình", "tổ chức", "tối ưu",
+    "tổng quan", "tranh luận", "trách nhiệm", "triển khai", "trí tuệ nhân tạo",
+    "trung bình", "trung tâm", "trung học", "truyền thông", "tương lai", "tỷ lệ", "tỷ số",
+    "ủy ban", "ứng dụng", "văn hóa", "văn bản", "vấn đề", "vận động", "vật liệu", "vật thể",
+    "việc làm", "vị thế", "vốn đầu tư", "xã hội", "xử lý", "y tế", "yếu tố",
+}
+
+# ESL academic templates. These look like machine text on surface statistics, but they
+# are the hallmark of a second-language writer — a different risk channel from a
+# generic-AI tell and therefore reported separately.
+_ESL_TEMPLATES_EN = re.compile(
+    r"\b(?:it is (?:widely|generally|commonly) (?:believed|agreed|known)|"
+    r"there are (?:both )?(?:advantages|benefits) and (?:disadvantages|drawbacks)|"
+    r"in today['’]?s (?:society|world)|with the (?:rapid )?development of|"
+    r"(?:plays|play) an important role|has (?:drawn|attracted) (?:increasing|growing) attention|"
+    r"of (?:great|utmost) importance|becomes increasingly important|"
+    r"it is (?:undeniable|obvious|clear) that|last but not least|"
+    r"in the field of|from the perspective of)\b",
+    re.IGNORECASE,
+)
+
+# Reasoning-contingent connectives: a sentence that exists because of the argument rather
+# than because a rhetorical slot needed filling.
+_REASONING_CONNECTIVE_RE = re.compile(
+    r"\b(?:because|since|given that|which is why|only if|unless|whereas|as a result of|"
+    r"the reason|explains why|consistent with|contradicts|conditional on)\b",
+    re.IGNORECASE,
+)
+_NUMERIC_TOKEN_RE = re.compile(r"(?<![\w.])\d+(?:[.,]\d+)*(?![\w])")
+_CITATION_TOKEN_RE = re.compile(
+    r"\([A-ZÀ-Ỹ][A-Za-zÀ-Ỹ'’\-]+(?:\s+(?:et al\.?|&\s+[A-ZÀ-Ỹ][A-Za-zÀ-Ỹ'’\-]+))?,"
+    r"\s*\d{4}[a-z]?\)|\[\d+(?:[-,–]\s*\d+)*\]"
 )
 
 
@@ -268,6 +425,13 @@ def read_document_text(path: Path) -> str:
     raise ValueError(f"Unsupported file extension '{suffix}'. Expected .md, .txt, or .docx.")
 
 
+def normalize_unicode(text: str) -> tuple[str, bool]:
+    """Return NFC text plus a flag that says whether the input was decomposed."""
+    if unicodedata.is_normalized("NFC", text):
+        return text, False
+    return unicodedata.normalize("NFC", text), True
+
+
 def extract_qualifying_prose(text: str) -> tuple[str, dict[str, int]]:
     """Strip frontmatter, code blocks, headings, lists, tables, blockquotes, and references."""
     excluded = {
@@ -277,11 +441,20 @@ def extract_qualifying_prose(text: str) -> tuple[str, dict[str, int]]:
         "blockquote_lines": 0,
         "references_lines": 0,
     }
-    cleaned = re.sub(r"\A---\r?\n.*?\r?\n---\r?\n?", "", text, flags=re.DOTALL)
+    cleaned = re.sub(r"\A\ufeff", "", text)
+    # YAML frontmatter, including documents closed with an explicit `...` line.
+    cleaned = re.sub(
+        r"\A---\r?\n.*?\r?\n(?:---|\.\.\.)\s*(?:\r?\n|\Z)", "", cleaned, flags=re.DOTALL
+    )
 
-    ref_match = _REF_HEADER_RE.search(cleaned)
+    # Find the references header outside fenced code by blanking fences first; a run of
+    # prose that merely mentions "references" must not truncate the document.
+    fence_blanked = re.sub(
+        r"```.*?```", lambda m: "\n" * m.group(0).count("\n"), cleaned, flags=re.DOTALL
+    )
+    ref_match = _REF_HEADER_RE.search(fence_blanked)
     if ref_match:
-        tail = cleaned[ref_match.start() :]
+        tail = cleaned[ref_match.start():]
         excluded["references_lines"] = len([ln for ln in tail.splitlines() if ln.strip()])
         cleaned = cleaned[: ref_match.start()]
 
@@ -335,28 +508,92 @@ def split_sentences(prose: str) -> list[str]:
     return sentences
 
 
-def _tokenize_words(text: str) -> list[str]:
-    return _WORD_RE.findall(text)
+def _tokenize_words(text: str, lang: str = "en") -> list[str]:
+    """Tokenise into words, joining known Vietnamese multi-syllable units when lang == 'vi'."""
+    raw = _WORD_RE.findall(text)
+    if lang != "vi" or not raw:
+        return raw
+    merged: list[str] = []
+    i = 0
+    lower = [unicodedata.normalize("NFD", t.lower()).encode("ascii", "ignore").decode() or t.lower()
+             for t in raw]
+    while i < len(raw):
+        matched = 1
+        # Longest-match first: "trí tuệ nhân tạo" is one unit, not "trí tuệ" + leftovers.
+        for span in (4, 3, 2):
+            if i + span > len(raw):
+                continue
+            folded = " ".join(lower[i: i + span])
+            accented = " ".join(t.lower() for t in raw[i: i + span])
+            if folded in _VI_MULTISYLLABLE_FOLDED or accented in _VI_MULTISYLLABLE:
+                matched = span
+                break
+        if matched > 1:
+            merged.append(" ".join(raw[i: i + matched]))
+            i += matched
+        else:
+            merged.append(raw[i])
+            i += 1
+    return merged
+
+
+def _fold(text: str) -> str:
+    """Strip Vietnamese diacritics so accented and accented-stripped forms compare equal."""
+    return unicodedata.normalize("NFD", text.lower()).encode("ascii", "ignore").decode() or text.lower()
+
+
+_VI_MULTISYLLABLE_FOLDED = frozenset(
+    f for f in (_fold(w) for w in _VI_MULTISYLLABLE) if f
+)
 
 
 def _compute_mtld(words: list[str], threshold: float = 0.72) -> float:
-    """Compute forward Measure of Textual Lexical Diversity (MTLD)."""
-    if len(words) < 10:
-        return round(len(set(w.lower() for w in words)) / len(words), 3) if words else 0.0
-    factors = 0.0
-    types: set[str] = set()
-    token_count = 0
-    for word in words:
-        token_count += 1
-        types.add(word.lower())
-        if len(types) / token_count <= threshold:
-            factors += 1.0
-            types.clear()
-            token_count = 0
-    if token_count > 0:
-        ttr = len(types) / token_count
-        factors += (1.0 - ttr) / max(1e-9, 1.0 - threshold)
-    return round(len(words) / max(1.0, factors), 2)
+    """Compute bi-directional Measure of Textual Lexical Diversity (MTLD).
+
+    MTLD is unreliable below ~100 tokens: the first segment absorbs almost the whole
+    text and the measure collapses onto the token count. Returning the token count for
+    short inputs is worse than useless — it reads as perfect diversity — so `None`
+    reports "not measurable" to the caller instead.
+    """
+    if len(words) < _MTLD_MIN_TOKENS:
+        return None
+
+    def _one_pass(seq: list[str]) -> float:
+        factors = 0.0
+        types: set[str] = set()
+        segment_len = 0
+        for word in seq:
+            segment_len += 1
+            types.add(word.lower())
+            if segment_len and len(types) / segment_len <= threshold:
+                factors += 1.0
+                types = set()
+                segment_len = 0
+        if segment_len:
+            ttr = len(types) / segment_len
+            factors += (1.0 - ttr) / max(1e-9, 1.0 - threshold)
+        return len(seq) / max(1.0, factors)
+
+    forward = _one_pass(words)
+    backward = _one_pass(list(reversed(words)))
+    return round((forward + backward) / 2, 2)
+
+
+def _compute_zipf_slope(words: list[str]) -> float:
+    """Least-squares slope of log(rank) vs log(frequency); steeper tails read as flatter prose."""
+    if len(words) < 20:
+        return 0.0
+    counts = Counter(w.lower() for w in words)
+    freqs = sorted(counts.values(), reverse=True)
+    xs = [math.log(r) for r in range(1, len(freqs) + 1)]
+    ys = [math.log(f) for f in freqs]
+    n = len(xs)
+    mx = sum(xs) / n
+    my = sum(ys) / n
+    denom = sum((x - mx) ** 2 for x in xs)
+    if denom == 0:
+        return 0.0
+    return round(sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / denom, 3)
 
 
 def _find_uniform_runs(lengths: list[int], min_run: int = 4, max_span: int = 5) -> list[dict[str, int]]:
@@ -364,11 +601,11 @@ def _find_uniform_runs(lengths: list[int], min_run: int = 4, max_span: int = 5) 
     runs: list[dict[str, int]] = []
     idx = 0
     while idx <= len(lengths) - min_run:
-        window = lengths[idx : idx + min_run]
+        window = lengths[idx: idx + min_run]
         if max(window) - min(window) <= max_span:
             end = idx + min_run
             while end < len(lengths):
-                candidate = lengths[idx : end + 1]
+                candidate = lengths[idx: end + 1]
                 if max(candidate) - min(candidate) <= max_span:
                     end += 1
                 else:
@@ -388,33 +625,105 @@ def _find_uniform_runs(lengths: list[int], min_run: int = 4, max_span: int = 5) 
     return runs
 
 
+def _find_repeated_openers(sentences: list[str], min_run: int = 3) -> list[dict[str, object]]:
+    """Pattern §7: runs of 3+ sentences opening with the same content word.
+
+    A sentence-initial article, determiner, or preposition is skipped so that
+    "The system ...", "The method ...", "The result ..." count as the same opener.
+    """
+    _SKIP_OPENERS = {
+        "the", "a", "an", "this", "that", "these", "those", "in", "on", "at", "for", "with",
+        "by", "from", "of", "to", "as", "it", "its", "we", "our", "they", "their", "he",
+        "she", "there", "and", "but", "however",
+    }
+    openers: list[str | None] = []
+    for sent in sentences:
+        toks = [t.lower() for t in _WORD_RE.findall(sent)]
+        head = next((t for t in toks if t not in _SKIP_OPENERS), None)
+        openers.append(head)
+
+    runs: list[dict[str, object]] = []
+    i = 0
+    while i < len(openers):
+        head = openers[i]
+        if head is None:
+            i += 1
+            continue
+        j = i
+        while j < len(openers) and openers[j] == head:
+            j += 1
+        if j - i >= min_run:
+            runs.append({"opener": head, "start_sentence": i + 1, "count": j - i})
+        i = j
+    return runs
+
+
 def detect_language(prose: str) -> str:
-    """Infer 'vi' vs 'en' quickly via Vietnamese diacritic density."""
+    """Infer 'vi' vs 'en' from diacritics plus Vietnamese-only vocabulary.
+
+    Diacritic density alone fails on unaccented Vietnamese, which is a very common way
+    to type a draft. Function words carry the decision when the accent signal is weak.
+    """
     if not prose:
         return "en"
-    vi_chars = len(re.findall(r"[ăâđêôơưĂÂĐÊÔƠƯàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]", prose))
-    return "vi" if vi_chars / max(1, len(prose)) >= 0.02 else "en"
+    vi_chars = len(
+        re.findall(
+            r"[ăâđêôơưĂÂĐÊÔƠƯàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]",
+            prose,
+        )
+    )
+    density = vi_chars / max(1, len(prose))
+    if density >= 0.02:
+        return "vi"
+    words = [w.lower() for w in _WORD_RE.findall(prose)]
+    if not words:
+        return "en"
+    # Accent-stripped Vietnamese is a distinct token space; compare against both an
+    # accented and an unaccented stopword set.
+    vi_stop = {
+        "và", "của", "là", "các", "có", "được", "trong", "cho", "với", "này", "những",
+        "một", "không", "để", "khi", "từ", "đến", "theo", "như", "đã", "sẽ", "bị", "về",
+        "tại", "trên", "ra", "vào", "cũng", "nhưng", "hoặc", "nếu", "thì", "rằng", "do",
+        "sau", "trước", "giữa", "qua", "lại", "còn", "rất", "nhiều", "ít", "hơn",
+    }
+    vi_stop |= {_fold(w) for w in list(vi_stop)}
+    vi_stop -= {""}
+    window = words[:400]
+    stop_hits = sum(1 for w in window if w in vi_stop)
+    return "vi" if stop_hits / max(1, len(window)) >= 0.12 else "en"
 
 
 def scan_ai_tells(prose: str, lang: str = "auto") -> list[dict[str, object]]:
-    """Scan sentences for EN and VI AI-writing pattern signatures."""
+    """Scan sentences for EN and VI AI-writing pattern signatures, deduplicated."""
     resolved_lang = detect_language(prose) if lang == "auto" else lang
     sentences = split_sentences(prose)
     hits: list[dict[str, object]] = []
     for idx, sent in enumerate(sentences, start=1):
+        per_sentence: dict[str, dict[str, object]] = {}
         for pattern_id, category, scope, regex in _TELL_RULES:
             if scope != "all" and resolved_lang != scope:
                 continue
-            for match in regex.finditer(sent):
-                hits.append(
-                    {
-                        "pattern_id": pattern_id,
-                        "category": category,
-                        "sentence_index": idx,
-                        "match": match.group(0),
-                        "excerpt": sent[:120] + ("..." if len(sent) > 120 else ""),
-                    }
-                )
+            matches = [m.group(0) for m in regex.finditer(sent)]
+            if not matches:
+                continue
+            family = _TELL_FAMILIES.get(pattern_id, f"rule-{pattern_id}")
+            existing = per_sentence.get(family)
+            if existing is not None:
+                # Same tell expressed twice in one sentence: merge, do not double-count.
+                existing["matches"] = list(existing["matches"]) + matches
+                existing["pattern_ids"] = list(existing["pattern_ids"]) + [pattern_id]
+                continue
+            per_sentence[family] = {
+                "family": family,
+                "pattern_ids": [pattern_id],
+                "pattern_id": pattern_id,
+                "category": category,
+                "sentence_index": idx,
+                "matches": matches,
+                "match": matches[0],
+                "excerpt": sent[:120] + ("..." if len(sent) > 120 else ""),
+            }
+        hits.extend(per_sentence.values())
     return hits
 
 
@@ -432,7 +741,7 @@ def scan_hygiene_issues(text: str) -> list[dict[str, object]]:
         if not line:
             continue
         for match in re.finditer(r"[a-zà-ỹ]\.(?:\d+\.|[A-ZÀ-Ỹ])", line):
-            if line[match.start() : match.end() + 2] == "h.D":
+            if line[match.start(): match.end() + 2] == "h.D":
                 continue
             issues.append(
                 {
@@ -474,8 +783,10 @@ def _punctuation_entropy(prose: str) -> float:
     return 0.0 if val == 0 else val
 
 
+# Protected spans are excluded before tell-matching: a quotation reproduces someone
+# else's punctuation, and the lock must win over the detector, not the other way round.
 _PROTECTED_ZONES: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("yaml_frontmatter", re.compile(r"\A---\r?\n.*?\r?\n---", re.DOTALL)),
+    ("yaml_frontmatter", re.compile(r"\A\ufeff?---\r?\n.*?\r?\n(?:---|\.\.\.)", re.DOTALL)),
     ("code_blocks", re.compile(r"```.*?```", re.DOTALL)),
     ("inline_code", re.compile(r"`[^`\n]+`")),
     ("urls", re.compile(r"https?://[^\s)\]>]+")),
@@ -483,12 +794,21 @@ _PROTECTED_ZONES: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 
+def _mask_for_tells(sent: str) -> str:
+    """Blank quotations and URLs so protected spans cannot raise AI tells."""
+    masked = re.sub(r"\"[^\"]{2,}\"|“[^”]{2,}”|«[^»]{2,}»", " ", sent)
+    masked = re.sub(r"https?://[^\s)\]>]+", " ", masked)
+    return masked
+
+
 def verify_preserved_zones(before: str, after: str) -> list[dict[str, object]]:
     """Compare protected spans (frontmatter, code, URLs, numbers) between two versions."""
+    before_n, _ = normalize_unicode(before)
+    after_n, _ = normalize_unicode(after)
     errors: list[dict[str, object]] = []
     for zone, rx in _PROTECTED_ZONES:
-        cb = Counter(m.group(0) for m in rx.finditer(before))
-        ca = Counter(m.group(0) for m in rx.finditer(after))
+        cb = Counter(m.group(0) for m in rx.finditer(before_n))
+        ca = Counter(m.group(0) for m in rx.finditer(after_n))
         if cb != ca:
             errors.append(
                 {
@@ -501,7 +821,14 @@ def verify_preserved_zones(before: str, after: str) -> list[dict[str, object]]:
 
 
 _AUTHOR_YEAR_RE = re.compile(
-    r"\(([A-ZÀ-Ỹ][A-Za-zÀ-Ỹà-ỹ'’\-]+(?:\s+(?:et al\.|&\s+[A-ZÀ-Ỹ][A-Za-zÀ-Ỹà-ỹ'’\-]+))?,\s*\d{4}[a-z]?(?:,\s*pp?\.\s*[\d\-–]+)?)\)"
+    r"\(([A-ZÀ-Ỹ][A-Za-zÀ-Ỹà-ỹ'’\-]+(?:\s+(?:et al\.|&\s+[A-ZÀ-Ỹ][A-Za-zÀ-Ỹà-ỹ'’\-]+))?,"
+    r"\s*\d{4}[a-z]?(?:,\s*pp?\.\s*[\d\-–]+)?)\)"
+)
+# Narrative APA form: "Tran and Le (2024) report ..." / "Tran et al. (2024)".
+_NARRATIVE_CITATION_RE = re.compile(
+    r"\b([A-ZÀ-Ỹ][A-Za-zÀ-Ỹà-ỹ'’\-]+)"
+    r"(?:\s+(?:and|&)\s+([A-ZÀ-Ỹ][A-Za-zÀ-Ỹà-ỹ'’\-]+)|\s+et\s+al\.?)?"
+    r"\s+\((\d{4})[a-z]?\)"
 )
 
 
@@ -512,7 +839,7 @@ def audit_citations(text: str) -> dict[str, list[str]]:
         return {"missing_in_references": [], "uncited_references": []}
 
     body = text[: ref_match.start()]
-    refs_lines = [ln.strip() for ln in text[ref_match.end() :].splitlines() if ln.strip()]
+    refs_lines = [ln.strip() for ln in text[ref_match.end():].splitlines() if ln.strip()]
 
     cited_nums: set[int] = set()
     for group in re.findall(r"\[(\d+(?:\s*[-–,]\s*\d+)*)\]", body):
@@ -535,10 +862,22 @@ def audit_citations(text: str) -> dict[str, list[str]]:
         year_m = re.search(r"\b(\d{4})\b", raw_cit)
         if not surname_m or not year_m:
             continue
-        key = (surname_m.group(1).lower(), year_m.group(1))
-        cited_author_years.add(key)
-        if not any(key[0] in ln and key[1] in ln for ln in refs_lower):
-            missing.append(raw_cit)
+        for surname in re.findall(r"[A-ZÀ-Ỹ][A-Za-zÀ-Ỹà-ỹ'’\-]+", raw_cit.split(",")[0]):
+            if surname.lower() in {"et", "al", "pp", "p"}:
+                continue
+            key = (surname.lower(), year_m.group(1))
+            cited_author_years.add(key)
+            if not any(key[0] in ln and key[1] in ln for ln in refs_lower):
+                missing.append(f"{surname} ({year_m.group(1)})")
+    for m in _NARRATIVE_CITATION_RE.finditer(body):
+        first, second, year = m.group(1), m.group(2), m.group(3)
+        for surname in [first, second]:
+            if not surname:
+                continue
+            key = (surname.lower(), year)
+            cited_author_years.add(key)
+            if not any(key[0] in ln and key[1] in ln for ln in refs_lower):
+                missing.append(f"{surname} ({year})")
 
     for ln in refs_lines:
         if re.match(r"^\[\d+\]", ln):
@@ -550,7 +889,47 @@ def audit_citations(text: str) -> dict[str, list[str]]:
             if pair not in cited_author_years:
                 uncited.append(f"{surname_m.group(1)} ({year_m.group(1)})")
 
-    return {"missing_in_references": missing, "uncited_references": uncited}
+    return {
+        "missing_in_references": sorted(set(missing)),
+        "uncited_references": sorted(set(uncited)),
+    }
+
+
+def _paragraph_evidence(paragraphs: list[str], lang: str) -> list[dict[str, object]]:
+    """Per-paragraph count of the tokens a generic model has no reason to emit.
+
+    Turnitin scores paragraphs, and specificity is the axis that separates an author
+    from a generator. A paragraph with no figures, names, or citations is the paragraph
+    most likely to be flagged — that is the signal this reports.
+    """
+    rows: list[dict[str, object]] = []
+    for i, para in enumerate(paragraphs, start=1):
+        words = _tokenize_words(para, lang)
+        if not words:
+            continue
+        numbers = len(_NUMERIC_TOKEN_RE.findall(para))
+        citations = len(_CITATION_TOKEN_RE.findall(para))
+        # Mid-sentence capitalised words that are not sentence or heading starts.
+        caps = 0
+        for sent in split_sentences(para):
+            for tok in _WORD_RE.findall(sent)[1:]:
+                if tok[:1].isupper() and not tok.isupper():
+                    caps += 1
+        connective = len(_REASONING_CONNECTIVE_RE.findall(para))
+        density = (numbers + citations + caps) * 100 / max(1, len(words))
+        rows.append(
+            {
+                "paragraph": i,
+                "words": len(words),
+                "numbers": numbers,
+                "citations": citations,
+                "proper_nouns": caps,
+                "reasoning_connectives": connective,
+                "evidence_per_100w": round(density, 2),
+                "starved": density < 1.5,
+            }
+        )
+    return rows
 
 
 def _compute_core_metrics(prose: str, lang: str) -> dict[str, object]:
@@ -558,27 +937,44 @@ def _compute_core_metrics(prose: str, lang: str) -> dict[str, object]:
     if len(paragraphs) <= 1 and "\n" in prose:
         paragraphs = [p.strip() for p in prose.splitlines() if p.strip()]
     sentences = split_sentences(prose)
-    sent_lengths = [len(_tokenize_words(s)) for s in sentences]
+    sent_lengths = [len(_tokenize_words(s, lang)) for s in sentences]
     sent_lengths = [n for n in sent_lengths if n > 0]
-    all_words = _tokenize_words(prose)
+    all_words = _tokenize_words(prose, lang)
     qualifying_words = len(all_words)
 
     mean_len = round(statistics.mean(sent_lengths), 2) if sent_lengths else 0.0
     sd_len = round(statistics.pstdev(sent_lengths), 2) if len(sent_lengths) > 1 else 0.0
     burstiness_cv = round(sd_len / mean_len, 3) if mean_len > 0 else 0.0
 
-    para_lengths = [len(_tokenize_words(p)) for p in paragraphs if _tokenize_words(p)]
+    para_lengths = [len(_tokenize_words(p, lang)) for p in paragraphs if _tokenize_words(p, lang)]
     para_mean = statistics.mean(para_lengths) if para_lengths else 0.0
     para_sd = statistics.pstdev(para_lengths) if len(para_lengths) > 1 else 0.0
     paragraph_cv = round(para_sd / para_mean, 3) if para_mean > 0 else 0.0
 
-    starters = [_tokenize_words(s)[0].lower() for s in sentences if _tokenize_words(s)]
+    starters = [_tokenize_words(s, lang)[0].lower() for s in sentences if _tokenize_words(s, lang)]
     starter_diversity = round(len(set(starters)) / len(starters), 3) if starters else 0.0
     connector_count = sum(
         1 for s in sentences if _EN_CONNECTOR_RE.match(s) or _VI_CONNECTOR_RE.match(s)
     )
     dash_count = len(re.findall(r"[—–]| -- ", prose))
     contraction_count = len(_CONTRACTION_RE.findall(prose))
+
+    clauses = 0
+    clause_sentences = 0
+    for s in sentences:
+        n = 1 + len(re.findall(
+            r"\b(?:that|which|because|although|whereas|while|if|unless|when|since)\b",
+            s,
+            re.IGNORECASE,
+        ))
+        clauses += n
+        clause_sentences += 1
+    mean_clause_depth = round(clauses / clause_sentences, 2) if clause_sentences else 0.0
+
+    nominalisations = len(
+        re.findall(r"\b\w{4,}(?:tion|sion|ment|ness|ity|ance|ence)\b", prose, re.IGNORECASE)
+    )
+    nominalisation_per_100w = round(nominalisations * 100 / max(1, qualifying_words), 2)
 
     return {
         "language": lang,
@@ -592,18 +988,41 @@ def _compute_core_metrics(prose: str, lang: str) -> dict[str, object]:
         "starter_diversity": starter_diversity,
         "academic_connector_starts": connector_count,
         "mtld_lexical_diversity": _compute_mtld(all_words),
+        "zipf_slope": _compute_zipf_slope(all_words),
         "punct_entropy_bits": _punctuation_entropy(prose),
         "em_dash_per_100w": round(dash_count * 100 / max(1, qualifying_words), 2),
         "contractions_per_100w": round(contraction_count * 100 / max(1, qualifying_words), 2),
+        "mean_clause_depth": mean_clause_depth,
+        "nominalisation_per_100w": nominalisation_per_100w,
         "uniform_runs": _find_uniform_runs(sent_lengths),
+        "repeated_openers": _find_repeated_openers(sentences),
     }
 
 
 def compare_voice(draft_metrics: dict[str, object], sample_text: str) -> dict[str, float]:
     """Compare draft stylometry metrics against an author-supplied writing sample."""
+    sample_text, _ = normalize_unicode(sample_text)
     sample_prose, _ = extract_qualifying_prose(sample_text)
     sample_lang = detect_language(sample_prose)
     sample_metrics = _compute_core_metrics(sample_prose, sample_lang)
+
+    def _self_norm(words: list[str]) -> dict[str, float]:
+        if not words:
+            return {}
+        counts = Counter(w.lower() for w in words)
+        total = len(words)
+        return {w: counts[w] / total for w in _FUNCTION_WORDS if counts[w]}
+
+    def _cosine(a: dict[str, float], b: dict[str, float]) -> float:
+        common = set(a) & set(b)
+        if not common:
+            return 0.0
+        num = sum(a[w] * b[w] for w in common)
+        da = math.sqrt(sum(a[w] ** 2 for w in common))
+        db = math.sqrt(sum(b[w] ** 2 for w in common))
+        return round(num / (da * db), 4) if da and db else 0.0
+
+    draft_words = _tokenize_words(sample_prose, sample_lang)
     return {
         "mean_len_delta": round(
             float(draft_metrics["mean_sentence_len"]) - float(sample_metrics["mean_sentence_len"]),
@@ -622,6 +1041,94 @@ def compare_voice(draft_metrics: dict[str, object], sample_text: str) -> dict[st
             - float(sample_metrics["contractions_per_100w"]),
             2,
         ),
+        "clause_depth_delta": round(
+            float(draft_metrics["mean_clause_depth"])
+            - float(sample_metrics["mean_clause_depth"]),
+            2,
+        ),
+        "function_word_cosine": _cosine(
+            _draft_fn or {}, _self_norm(draft_words)
+        ),
+    }
+
+
+_FUNCTION_WORDS = (
+    "the", "of", "and", "a", "to", "in", "is", "was", "that", "for", "it", "as", "with",
+    "be", "on", "by", "not", "this", "are", "or", "from", "at", "which", "but", "have",
+    "an", "they", "you", "were", "there", "their", "been", "has", "more", "when", "will",
+    "would", "could", "should", "may", "can", "than", "then", "so", "if", "into", "about",
+    "\u00e0", "c\u1ee7a", "v\u00e0", "l\u00e0", "c\u00e1c", "c\u00f3", "\u0111\u01b0\u1ee3c",
+)
+_draft_fn: dict[str, float] | None = None
+
+
+def _function_word_profile(words: list[str]) -> tuple[dict[str, float], float, float]:
+    """Return the function-word share, its information entropy, and the type share."""
+    if not words:
+        return {}, 0.0, 0.0
+    counts = Counter(w.lower() for w in words)
+    total = len(words)
+    probs = {w: counts[w] / total for w in _FUNCTION_WORDS if counts[w]}
+    if not probs:
+        return {}, 0.0, 0.0
+    entropy = round(-sum(p * math.log2(p) for p in probs.values()), 3)
+    return probs, round(sum(probs.values()), 4), entropy
+
+
+def _score_bands(
+    metrics: dict[str, object],
+    tell_rate_per_300w: float,
+    esl_rate_per_300w: float,
+    starved_paragraphs: int,
+    paragraph_count: int,
+) -> dict[str, object]:
+    """Replace the single 0-100 number with three independent, length-normalised bands.
+
+    A single `risk_score` saturated at 100 on the repo's own fixture, so every improvement
+    became invisible. Each band reports its own evidence instead of one opaque total.
+    """
+    def _band(points: float) -> str:
+        if points >= 45:
+            return "HIGH"
+        if points >= 20:
+            return "MODERATE"
+        return "LOW"
+
+    cv = float(metrics["burstiness_cv"])
+    rhythm = min(40, round(max(0.0, 0.45 - cv) * 140))
+    rhythm += min(24, len(metrics["uniform_runs"]) * 12)
+    rhythm += min(24, len(metrics["repeated_openers"]) * 12)
+    if float(metrics["starter_diversity"]) < 0.65 and int(metrics["sentence_count"]) >= 6:
+        rhythm += 10
+    if int(metrics["academic_connector_starts"]) >= 3:
+        rhythm += 12
+    if int(metrics["paragraph_count"]) >= 3 and float(metrics["paragraph_cv"]) < 0.18:
+        rhythm += 10
+    rhythm = min(100, rhythm)
+
+    lexicon = min(100, round(tell_rate_per_300w * 12))
+
+    esl = min(100, round(esl_rate_per_300w * 20))
+
+    evidence = 0
+    if paragraph_count:
+        # One starved paragraph in a short essay is a stylistic choice; a document where
+        # most paragraphs carry no figures, names, or citations is the actual risk shape.
+        evidence = min(100, round(starved_paragraphs * 100 / paragraph_count))
+        if paragraph_count < 8:
+            evidence = round(evidence * 0.5)
+
+    # Overall band is the worst axis: a passage can be rhythmically human and still be
+    # evidence-starved, which is the failure mode that actually survives paraphrase.
+    overall = "HIGH" if "HIGH" in (_band(rhythm), _band(lexicon), _band(evidence)) else (
+        "MODERATE" if "MODERATE" in (_band(rhythm), _band(lexicon), _band(evidence)) else "LOW"
+    )
+    return {
+        "rhythm": {"points": rhythm, "level": _band(rhythm)},
+        "lexicon": {"points": lexicon, "level": _band(lexicon), "per_300w": round(tell_rate_per_300w, 2)},
+        "esl_template": {"points": esl, "level": _band(esl), "per_300w": round(esl_rate_per_300w, 2)},
+        "evidence": {"points": evidence, "level": _band(evidence), "starved_paragraphs": starved_paragraphs},
+        "overall": overall,
     }
 
 
@@ -631,50 +1138,58 @@ def audit_text(
     voice_sample: str | None = None,
     before_text: str | None = None,
 ) -> dict[str, object]:
-    """Run full prose extraction, burstiness metrics, AI-tell scan, and risk classification."""
-    prose, excluded = extract_qualifying_prose(text)
+    """Run full prose extraction, burstiness metrics, AI-tell scan, and banded classification."""
+    global _draft_fn
+    normalized, was_decomposed = normalize_unicode(text)
+    prose, excluded = extract_qualifying_prose(normalized)
     resolved_lang = detect_language(prose) if lang == "auto" else lang
     metrics = _compute_core_metrics(prose, resolved_lang)
-    tells = scan_ai_tells(prose, lang=resolved_lang)
-    hygiene = scan_hygiene_issues(text)
-    citations = audit_citations(text)
+    tell_source = "\n\n".join(
+        _mask_for_tells(p) for p in re.split(r"\n\s*\n", prose) if p.strip()
+    )
+    tells = scan_ai_tells(tell_source, lang=resolved_lang)
+    hygiene = scan_hygiene_issues(normalized)
+    citations = audit_citations(normalized)
     warnings: list[str] = []
 
     q_words = int(metrics["qualifying_words"])
     if q_words < MIN_PROSE_WORDS:
         warnings.append("insufficient_prose")
+    if was_decomposed:
+        warnings.append("non_nfc_text")
+    if resolved_lang == "en" and detect_language(prose) == "vi":
+        warnings.append("language_override")
+    if not q_words:
+        warnings.append("empty_prose")
 
-    score = 0
-    cv = float(metrics["burstiness_cv"])
-    score += min(40, round(max(0.0, 0.45 - cv) * 140))
+    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", prose) if p.strip()]
+    evidence_rows = _paragraph_evidence(paragraphs, resolved_lang)
+    starved = sum(1 for r in evidence_rows if r["starved"])
 
-    uniform_runs = list(metrics["uniform_runs"])
-    score += min(24, len(uniform_runs) * 12)
-    if float(metrics["starter_diversity"]) < 0.65 and int(metrics["sentence_count"]) >= 6:
-        score += 10
-    if int(metrics["academic_connector_starts"]) >= 3:
-        score += 12
-    if int(metrics["paragraph_count"]) >= 3 and float(metrics["paragraph_cv"]) < 0.18:
-        score += 10
-    score += min(35, len(tells) * 6)
-    score = min(100, score)
+    tell_rate = len(tells) * 300 / max(1, q_words)
+    esl_hits = len(_ESL_TEMPLATES_EN.findall(prose))
+    esl_rate = esl_hits * 300 / max(1, q_words)
 
-    if q_words < MIN_PROSE_WORDS:
-        risk_level = "INSUFFICIENT_DATA"
-    elif score >= 45:
-        risk_level = "HIGH"
-    elif score >= 20:
-        risk_level = "MODERATE"
-    else:
-        risk_level = "LOW"
+    words = _tokenize_words(prose, resolved_lang)
+    fn_probs, fn_share, fn_entropy = _function_word_profile(words)
+    _draft_fn = fn_probs
 
+    bands = _score_bands(metrics, tell_rate, esl_rate, starved, len(evidence_rows))
+
+    sufficient = q_words >= MIN_PROSE_WORDS
     result: dict[str, object] = {
-        "risk_level": risk_level,
-        "risk_score": score,
+        # A band is only reported when there is enough prose for it to mean anything.
+        # Emitting a level alongside `insufficient_prose` was a self-contradiction.
+        "risk_level": bands["overall"] if sufficient else "INSUFFICIENT_DATA",
+        "bands": bands if sufficient else None,
         "warnings": warnings,
-        "metrics": metrics,
+        "metrics": {**metrics, "esl_template_per_300w": round(esl_rate, 2),
+                    "function_word_share": fn_share, "function_word_entropy": fn_entropy},
         "excluded": excluded,
         "ai_tells": tells,
+        "esl_templates": {"count": esl_hits, "per_300w": round(esl_rate, 2)},
+        "evidence_density": evidence_rows,
+        "manual_review_patterns": list(MANUAL_REVIEW_IDS),
         "hygiene_issues": hygiene,
         "citation_issues": citations,
         "disclaimer": DISCLAIMER,
@@ -682,30 +1197,59 @@ def audit_text(
     if voice_sample is not None:
         result["voice_comparison"] = compare_voice(metrics, voice_sample)
     if before_text is not None:
-        result["verification_errors"] = verify_preserved_zones(before_text, text)
+        result["verification_errors"] = verify_preserved_zones(before_text, normalized)
     return result
 
 
 def _format_markdown(report: dict[str, object]) -> str:
     m = report["metrics"]
+    bands = report.get("bands")
+    head = (
+        f"# Stylometry Audit: {report['risk_level']}"
+        if bands is None
+        else f"# Stylometry Audit: {report['risk_level']} "
+        f"(rhythm {bands['rhythm']['points']} / lexicon {bands['lexicon']['points']} "
+        f"/ evidence {bands['evidence']['points']})"
+    )
     lines = [
-        f"# Stylometry Audit: {report['risk_level']} (score {report['risk_score']}/100)",
+        head,
         f"> {report['disclaimer']}",
         "",
         f"- Qualifying prose words: **{m['qualifying_words']}** (language: `{m['language']}`)",
         f"- Burstiness CV (SD/mean): **{m['burstiness_cv']}** (target >= 0.45; mean={m['mean_sentence_len']}, SD={m['sentence_len_sd']})",
-        f"- Paragraph length CV: **{m['paragraph_cv']}** ({m['paragraph_count']} paragraphs)",
-        f"- Starter diversity: **{m['starter_diversity']}** | Academic connector starts: **{m['academic_connector_starts']}** | MTLD: **{m['mtld_lexical_diversity']}** | Punct entropy: **{m['punct_entropy_bits']} bits**",
+        f"- Paragraph length CV: **{m['paragraph_cv']}** (target >= 0.25; {m['paragraph_count']} paragraphs)",
+        f"- Starter diversity: **{m['starter_diversity']}** | Academic connector starts: **{m['academic_connector_starts']}** | MTLD: **{m['mtld_lexical_diversity']}** | Zipf slope: **{m['zipf_slope']}**",
+        f"- Mean clause depth: **{m['mean_clause_depth']}** | Nominalisation/100w: **{m['nominalisation_per_100w']}** | Punct entropy: **{m['punct_entropy_bits']} bits**",
+        f"- AI tells: **{len(report['ai_tells'])}** ({m.get('esl_template_per_300w', 0)} ESL-template/300w; {len(report['esl_templates']) and report['esl_templates']['count']} templates)",
     ]
     if report["warnings"]:
-        lines.append(f"- Warnings: `{', '.join(report['warnings'])}` (< {MIN_PROSE_WORDS} qualifying words)")
+        lines.append(f"- Warnings: `{', '.join(report['warnings'])}`")
     if m["uniform_runs"]:
         lines.append(f"- Uniform-length sentence streaks: {m['uniform_runs']}")
+    if m["repeated_openers"]:
+        lines.append(f"- Repeated sentence openers (§7): {m['repeated_openers']}")
+    if report.get("bands"):
+        for key in ("rhythm", "lexicon", "esl_template", "evidence"):
+            band = report["bands"][key]
+            detail = {k: v for k, v in band.items() if k not in {"points", "level"}}
+            lines.append(f"- **{key.upper()}**: {band['level']} ({band['points']}/100) {detail or ''}".rstrip())
     if report["ai_tells"]:
         lines.append("")
         lines.append(f"## Flagged AI Tells ({len(report['ai_tells'])})")
         for t in report["ai_tells"]:
-            lines.append(f"- [Sentence {t['sentence_index']} | §{t['pattern_id']} {t['category']}] `{t['match']}`")
+            ids = ",".join(t["pattern_ids"]) if "pattern_ids" in t else t["pattern_id"]
+            lines.append(f"- [Sentence {t['sentence_index']} | §{ids} {t['category']}] `{t['match']}`")
+    if report.get("evidence_density"):
+        starved = [r for r in report["evidence_density"] if r["starved"]]
+        if starved:
+            lines.append("")
+            lines.append(f"## Evidence-starved paragraphs ({len(starved)})")
+            for r in starved:
+                lines.append(
+                    f"- Paragraph {r['paragraph']} ({r['words']}w): "
+                    f"{r['numbers']} numbers, {r['citations']} citations, "
+                    f"{r['proper_nouns']} names -> {r['evidence_per_100w']}/100w"
+                )
     if report.get("hygiene_issues"):
         lines.append("")
         lines.append(f"## Formatting & Hygiene Issues ({len(report['hygiene_issues'])})")
@@ -728,7 +1272,16 @@ def _format_markdown(report: dict[str, object]) -> str:
         vc = report["voice_comparison"]
         lines.append("")
         lines.append(
-            f"## Voice Comparison Deltas: mean_len={vc['mean_len_delta']:+.2f}, cv={vc['cv_delta']:+.3f}, dashes={vc['dash_rate_delta']:+.2f}/100w"
+            f"## Voice Comparison Deltas: mean_len={vc['mean_len_delta']:+.2f}, "
+            f"cv={vc['cv_delta']:+.3f}, dashes={vc['dash_rate_delta']:+.2f}/100w, "
+            f"clause_depth={vc['clause_depth_delta']:+.2f}, "
+            f"function_word_cosine={vc['function_word_cosine']}"
+        )
+    if report.get("manual_review_patterns"):
+        lines.append("")
+        lines.append(
+            "> Not machine-checked (review by hand): "
+            + ", ".join(f"§{p}" for p in report["manual_review_patterns"])
         )
     return "\n".join(lines)
 
@@ -740,19 +1293,24 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--verify-before", type=Path, default=None, help="Original draft for protected-zone diff")
     parser.add_argument("--lang", choices=("auto", "en", "vi"), default="auto")
     parser.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON output")
+    parser.add_argument("--baseline", type=Path, default=None, help="Prior draft of the same author for delta comparison")
     args = parser.parse_args(argv)
 
     try:
         draft_text = read_document_text(args.input_path)
         sample_text = read_document_text(args.voice_sample) if args.voice_sample else None
         before_text = read_document_text(args.verify_before) if args.verify_before else None
+        baseline_text = read_document_text(args.baseline) if args.baseline else None
     except ValueError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 2
 
+    effective_sample = sample_text if sample_text is not None else baseline_text
     report = audit_text(
-        draft_text, lang=args.lang, voice_sample=sample_text, before_text=before_text
+        draft_text, lang=args.lang, voice_sample=effective_sample, before_text=before_text
     )
+    if args.baseline is not None:
+        report["baseline_used"] = str(args.baseline)
     if args.as_json:
         print(json.dumps(report, ensure_ascii=False, indent=2))
     else:

@@ -2,6 +2,9 @@
 
 An academic writing, editing, and stylometric auditing skill built on top of [`blader/humanizer`](https://github.com/blader/humanizer) (MIT). Designed for essays, literature reviews, IMRaD papers, and Vietnamese research reports (*tiểu luận*, *báo cáo NCKH*).
 
+![Academic Humanizer Architecture](docs/architecture.svg)
+*[Interactive HTML diagram](docs/architecture.html) built with bundled [`diagram-design`](skills/diagram-design/SKILL.md).*
+
 ## Why this exists
 
 `blader/humanizer` removes 26 surface AI writing tells for general prose, and explicitly notes in its own README that AI detectors still flag most of its output. Academic essays and Turnitin's sentence-level classifier additionally look at:
@@ -10,7 +13,7 @@ An academic writing, editing, and stylometric auditing skill built on top of [`b
 - **Predictable academic connectors** (*Furthermore*, *Moreover*, *Additionally*, *Bên cạnh đó*, *Hơn thế nữa*)
 - **Formal register & citation integrity** (naive humanizers introduce casual contractions or mutate quotes, citations, and domain terminology)
 
-`academic-humanizer` solves this with a 4-stage workflow, a **Protected Zones Lock** for citations/numbers/terms, optional personal **Voice Sample Anchoring**, Vietnamese academic tell coverage (`§V1–§V8`), and a zero-dependency Python audit loop (`scripts/stylometry_audit.py`).
+`academic-humanizer` solves this with a 4-stage workflow, a **Protected Zones Lock** for citations/numbers/terms, optional personal **Voice Sample Anchoring**, Vietnamese academic tell coverage (`§V1–§V15`), and a zero-dependency Python audit loop (`scripts/stylometry_audit.py`).
 
 > **Honest Turnitin calibration:** Turnitin hides numerical AI scores below `20%` behind an asterisk (`*%`), requires `>= 300` words of continuous prose, and currently runs AI Writing Detection on English (plus ES, JA, AR, DE, NL, TR) — Vietnamese submissions receive Similarity reports only. `scripts/stylometry_audit.py` measures verifiable local proxies (`burstiness_cv`, uniform streaks, paragraph CV, starter diversity, EN/VI tells) and does not call Turnitin's proprietary model.
 

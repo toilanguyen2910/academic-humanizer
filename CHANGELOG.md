@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0
+
+- Bundled [`cathrynlavery/diagram-design`](https://github.com/cathrynlavery/diagram-design) (MIT) under `skills/diagram-design/` for publication-grade HTML/SVG architecture diagrams, ERDs, and charts.
+- Refined burstiness scoring bands and prevented `-0.0` float serialization in `punct_entropy_bits` while keeping punctuation entropy diagnostic rather than penalizing encyclopedic formal prose.
+- Added Anti-Defensive Academic Prose guidance inspired by [`Kiterlin/anti-defensive-writing`](https://github.com/Kiterlin/anti-defensive-writing) (MIT).
+
 ## 2.0.0
 
 - Added `--verify-before` protected-zone diffing (`verify_preserved_zones`) to guard numbers, dates, URLs, code blocks, and YAML frontmatter across rewrites.

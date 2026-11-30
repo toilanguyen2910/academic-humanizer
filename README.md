@@ -19,8 +19,10 @@ An academic writing, editing, and stylometric auditing skill built on top of [`b
 ### Antigravity / Codex / Gemini CLI / Windsurf / Universal (`skills` CLI)
 
 ```bash
-npx skills add toilanguyen2910/academic-humanizer --global --agent '*'
+npx skills add toilanguyen2910/academic-humanizer --full-depth --skill '*' --global --agent '*'
 ```
+
+> Installs both `academic-humanizer` (prose, citations, stylometry) and bundled `diagram-design` (`skills/diagram-design/`, 52 self-contained HTML/SVG diagram types from [`cathrynlavery/diagram-design`](https://github.com/cathrynlavery/diagram-design)). Omit `--full-depth --skill '*'` to install `academic-humanizer` alone.
 
 ### Claude Code
 
@@ -105,4 +107,4 @@ python scripts/sync_upstream.py
 
 ## Attribution & License
 
-MIT License. Incorporates pattern taxonomy and packaging structure from [`blader/humanizer`](https://github.com/blader/humanizer) (MIT), and draws stylometric verification and academic craft concepts from [`cuongducle/viet-humanize`](https://github.com/cuongducle/viet-humanize) (MIT) and [`Master-cai/Research-Paper-Writing-Skills`](https://github.com/Master-cai/Research-Paper-Writing-Skills) (MIT).
+MIT License. Incorporates pattern taxonomy and packaging structure from [`blader/humanizer`](https://github.com/blader/humanizer) (MIT), bundles [`cathrynlavery/diagram-design`](https://github.com/cathrynlavery/diagram-design) (MIT) under `skills/diagram-design/`, and draws stylometric verification and academic craft concepts from [`cuongducle/viet-humanize`](https://github.com/cuongducle/viet-humanize) (MIT), [`Master-cai/Research-Paper-Writing-Skills`](https://github.com/Master-cai/Research-Paper-Writing-Skills) (MIT), and [`Kiterlin/anti-defensive-writing`](https://github.com/Kiterlin/anti-defensive-writing) (MIT).

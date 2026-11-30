@@ -28,6 +28,7 @@ def _clone_minimal_repo(dest: Path) -> Path:
         "package.json",
         "references",
         "scripts",
+        "skills",
         ".claude-plugin",
         ".cursor-plugin",
         "agents",

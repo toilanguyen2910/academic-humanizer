@@ -36,8 +36,11 @@ def validate_repo(root: Path = ROOT) -> list[str]:
     errors: list[str] = []
     skill_path = root / "SKILL.md"
     skill_files = {p.relative_to(root) for p in root.rglob("SKILL.md")}
-    if skill_path.is_symlink() or skill_files != {Path("SKILL.md")}:
-        errors.append(f"Keep exactly one regular SKILL.md at repo root; found {sorted(map(str, skill_files))}")
+    expected_skills = {Path("SKILL.md"), Path("skills/diagram-design/SKILL.md")}
+    if skill_path.is_symlink() or skill_files != expected_skills:
+        errors.append(f"Expected SKILL.md files {sorted(map(str, expected_skills))}; found {sorted(map(str, skill_files))}")
+    if not (root / "skills" / "diagram-design" / "assets" / "template-motion.html").exists():
+        errors.append("Missing skills/diagram-design/assets/template-motion.html required by diagram-design self_check.py.")
 
     skill = _read_text(skill_path, errors)
     readme = _read_text(root / "README.md", errors)
@@ -71,8 +74,8 @@ def validate_repo(root: Path = ROOT) -> list[str]:
     if "" in versions or len(versions) != 1:
         errors.append(f"Version mismatch across SKILL.md/CHANGELOG/manifests: {sorted(versions)}")
 
-    if plugin.get("skills") != ["./"]:
-        errors.append("Set .claude-plugin/plugin.json 'skills' to ['./'].")
+    if plugin.get("skills") != ["./", "./skills/diagram-design"]:
+        errors.append("Set .claude-plugin/plugin.json 'skills' to ['./', './skills/diagram-design'].")
     if "skills" in cursor_plugin:
         errors.append("Omit 'skills' from .cursor-plugin/plugin.json.")
     if "version" in pkg:
@@ -96,7 +99,7 @@ def validate_repo(root: Path = ROOT) -> list[str]:
     if word_count > MAX_SKILL_WORDS:
         errors.append(f"SKILL.md has {word_count} words; limit is {MAX_SKILL_WORDS:,} words.")
 
-    for rel_path in sorted(set(re.findall(r"(?:references/[A-Za-z0-9._-]+|scripts/[A-Za-z0-9._-]+)", skill))):
+    for rel_path in sorted(set(re.findall(r"(?:references/[A-Za-z0-9._-]+|scripts/[A-Za-z0-9._-]+|skills/[A-Za-z0-9._/-]+)", skill))):
         if not (root / rel_path).exists():
             errors.append(f"Broken file reference in SKILL.md: {rel_path}")
 

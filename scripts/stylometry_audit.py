@@ -71,7 +71,7 @@ _TELL_RULES: tuple[tuple[str, str, str, re.Pattern[str]], ...] = (
             re.IGNORECASE,
         ),
     ),
-    ("8", "Dashes as universal connector", "all", re.compile(r"[—–]| -- ")),
+    ("8", "Dashes as universal connector", "all", re.compile(r"—|(?<!\d)–|–(?!\d)| -- ")),
     (
         "9",
         "Stacked qualifiers",
@@ -317,18 +317,22 @@ def extract_qualifying_prose(text: str) -> tuple[str, dict[str, int]]:
 
 
 def split_sentences(prose: str) -> list[str]:
-    """Split prose into sentences while preserving academic abbreviations and decimals."""
+    """Split prose into sentences per paragraph while preserving abbreviations and decimals."""
     if not prose.strip():
         return []
-    masked = _ABBREV_RE.sub(lambda m: m.group(0).replace(".", DOT_PLACEHOLDER), prose)
-    masked = _DECIMAL_RE.sub(DOT_PLACEHOLDER, masked)
-    masked = re.sub(r"\s+", " ", masked).strip()
-    raw_parts = re.findall(r".+?(?:[.!?]+[\"'”’\)\]]*(?=\s|$)|$)", masked)
-    return [
-        part.replace(DOT_PLACEHOLDER, ".").strip()
-        for part in raw_parts
-        if part.strip()
-    ]
+    blocks = [b.strip() for b in re.split(r"\n\s*\n", prose) if b.strip()]
+    sentences: list[str] = []
+    for block in blocks:
+        masked = _ABBREV_RE.sub(lambda m: m.group(0).replace(".", DOT_PLACEHOLDER), block)
+        masked = _DECIMAL_RE.sub(DOT_PLACEHOLDER, masked)
+        masked = re.sub(r"\s+", " ", masked).strip()
+        raw_parts = re.findall(r".+?(?:[.!?。！？]+[\"'”’\)\]]*(?=\s|$)|$)", masked)
+        sentences.extend(
+            part.replace(DOT_PLACEHOLDER, ".").strip()
+            for part in raw_parts
+            if part.strip()
+        )
+    return sentences
 
 
 def _tokenize_words(text: str) -> list[str]:
@@ -466,7 +470,8 @@ def _punctuation_entropy(prose: str) -> float:
     total = sum(counts.values())
     if total == 0:
         return 0.0
-    return round(-sum((c / total) * math.log2(c / total) for c in counts.values()), 3)
+    val = round(-sum((c / total) * math.log2(c / total) for c in counts.values()), 3)
+    return 0.0 if val == 0 else val
 
 
 _PROTECTED_ZONES: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -641,10 +646,7 @@ def audit_text(
 
     score = 0
     cv = float(metrics["burstiness_cv"])
-    if cv < 0.30:
-        score += 35
-    elif cv < 0.42:
-        score += 18
+    score += min(40, round(max(0.0, 0.45 - cv) * 140))
 
     uniform_runs = list(metrics["uniform_runs"])
     score += min(24, len(uniform_runs) * 12)

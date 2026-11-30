@@ -256,3 +256,45 @@ def test_vietnamese_v13_to_v15_flags_cliches_preserves_tech_terms() -> None:
     assert sa.scan_ai_tells(tech_text, lang="vi") == []
 
 
+def test_punctuation_entropy_distinguishes_flat_vs_varied_without_signed_zero() -> None:
+    single_punct = "Only periods here. Another plain period."
+    flat_punct = " ".join(
+        [
+            "Short point.",
+            "This longer sentence introduces several institutional mechanisms in regional aviation policy without any internal pauses.",
+            "Data varied.",
+            "Regional controllers reported congestion shifts across four departure corridors during monsoon squalls.",
+            "Results held.",
+            "Empirical queues grew rapidly when secondary feeder fixes blocked departure slots across neighboring sectors.",
+            "Margins fell.",
+            "Independent audits confirmed consistent calibration drift across municipal agencies during winter schedules.",
+            "Rules matter.",
+            "Procurement boards mandated public subgroup error breakdowns prior to annual contract renewals.",
+        ]
+    )
+    diverse_punct = flat_punct.replace(" policy without", " policy, notably, without").replace(
+        " squalls.", " squalls; delays spiked!"
+    ).replace(" sectors.", " sectors: buffers helped?").replace(" renewals.", " renewals (see Table 1).")
+    assert str(sa._punctuation_entropy(single_punct)) == "0.0"
+    r_flat = sa.audit_text(flat_punct, lang="en")
+    r_div = sa.audit_text(diverse_punct, lang="en")
+    assert r_flat["metrics"]["punct_entropy_bits"] == 0.0
+    assert r_div["metrics"]["punct_entropy_bits"] > 1.0
+
+
+def test_split_sentences_never_bleeds_across_paragraphs() -> None:
+    prose = "**Keywords:** queue theory, aviation, slot control\n\nFirst full sentence here. Second sentence."
+    sents = sa.split_sentences(prose)
+    assert len(sents) == 3
+    assert sents[0].startswith("**Keywords:**")
+
+
+def test_en_dash_numeric_range_exempt_from_dash_tell() -> None:
+    prose = "Data from 2021–2025 (pp. 41–59) stayed clean, while this clause – surprisingly – broke rhythm."
+    tells = sa.scan_ai_tells(prose, lang="en")
+    assert len(tells) == 2
+    assert all(t["pattern_id"] == "8" for t in tells)
+
+
+
+

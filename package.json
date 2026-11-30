@@ -12,7 +12,8 @@
   ],
   "pi": {
     "skills": [
-      "./"
+      "./",
+      "./skills/diagram-design"
     ]
   }
 }

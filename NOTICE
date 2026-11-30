@@ -12,6 +12,13 @@ This project incorporates pattern definitions and packaging conventions adapted 
    Copyright (c) 2026 Master-cai — MIT License
    (Reverse outlining, claim-evidence alignment, and 5-dimension self-review structure)
 
+4. diagram-design (https://github.com/cathrynlavery/diagram-design)
+   Copyright (c) 2025 Cathryn Lavery — MIT License
+   (Bundled under skills/diagram-design/ for HTML/SVG editorial diagrams and charts)
+
+5. anti-defensive-writing (https://github.com/Kiterlin/anti-defensive-writing) — MIT License
+   (Anti-defensive academic framing principles)
+
 MIT License Text:
 
 Permission is hereby granted, free of charge, to any person obtaining a copy

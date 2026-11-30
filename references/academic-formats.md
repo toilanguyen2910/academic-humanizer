@@ -47,3 +47,15 @@ Scan the finished draft as a skeptical reviewer across five axes:
 3. **Empirical strength:** Do numbers, tables, or citations back every quantitative assertion?
 4. **Completeness:** Are limitations, scope bounds, and edge conditions stated honestly?
 5. **Method soundness:** Can the implementation or methodology steps be followed reproducibly?
+
+## Anti-Defensive Academic Prose
+
+Cut apologetic disclaimers that weaken claims without adding analytical scope (*"merely a preliminary attempt"*, *"cannot generalize to all contexts"*, *"we do not claim superiority in every case"*). State exact operating bounds and empirical trade-offs directly:
+- *Defensive:* Although accuracy was slightly lower, the method still offers limited usefulness.
+- *Direct:* Latency dropped from 100 ms to 60 ms at 89% accuracy versus 90% for the baseline under the same split.
+
+Keep evidence-based uncertainty (`may`, `suggests`, `within this sample`) when causal proof is absent.
+
+## Editorial Figures & Diagrams
+
+When a report or paper needs an architecture diagram, ERD, flowchart, sequence diagram, or chart (`bar`, `line`, `box-plot`, `heatmap`, `scatter`), invoke `skills/diagram-design/SKILL.md` to emit clean self-contained HTML/SVG figures (verified with `python skills/diagram-design/scripts/self_check.py`) instead of default Mermaid output.

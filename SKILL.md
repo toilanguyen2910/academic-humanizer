@@ -5,7 +5,7 @@ description: |
   Use when writing, rewriting, or auditing academic essays, literature reviews, IMRaD research papers, or Vietnamese reports (tiểu luận, NCKH) for AI-detection tells, uniform sentence rhythm, or Turnitin risk.
 license: MIT
 metadata:
-  version: "2.0.0"
+  version: "2.1.0"
 ---
 
 # Academic Humanizer
@@ -48,8 +48,9 @@ When generating prose, break standard LLM macro-patterns:
 
 Apply both layers together while writing or editing:
 
-1. **Editorial Pattern Cleanup:** Read [`references/humanizer-patterns.md`](references/humanizer-patterns.md) and eliminate `§1–§26` (`blader/humanizer` patterns with Academic Register Overrides) and Vietnamese academic tells `§V1–§V15`. Never swap accurate technical verbs (`tối ưu hóa`, `triển khai`) for awkward synonyms (`MATTR` bloat).
-2. **Burstiness & Syntactic Variation:**
+1. **Editorial Pattern Cleanup:** Read [`references/humanizer-patterns.md`](references/humanizer-patterns.md) and eliminate `§1–§26` (`blader/humanizer` patterns with Academic Register Overrides) and Vietnamese academic tells `§V1–§V15`. Never swap accurate technical verbs (`tối ưu hóa`, `triển khai`) for awkward synonyms (`MATTR` bloat). Cut defensive apologetic filler using **Anti-Defensive Academic Prose** (`references/academic-formats.md`).
+2. **Editorial Diagrams (when figures are requested):** Use [`skills/diagram-design/SKILL.md`](skills/diagram-design/SKILL.md) for ERDs, architecture diagrams, flowcharts, and charts, verified via `python skills/diagram-design/scripts/self_check.py`.
+3. **Burstiness & Syntactic Variation:**
    - Alternate crisp analytical statements (6–11 words) with complex multi-clause arguments, caveats, or source comparisons (24–38 words). Target sentence-length CV `>= 0.45`.
    - Never run 4+ consecutive sentences of roughly equal length.
    - Never chain sentence-initial academic transitions (*Furthermore*, *Moreover*, *Additionally*, *Consequently*, *Bên cạnh đó*, *Thêm vào đó*, *Hơn thế nữa*). Link paragraphs via shared concepts, specific contrasts, or causal implications.

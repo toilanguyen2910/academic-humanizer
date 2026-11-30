@@ -1,0 +1,127 @@
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import zipfile
+from pathlib import Path
+
+import pytest
+
+SCRIPTS_DIR = Path(__file__).resolve().parent.parent / "scripts"
+FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures"
+sys.path.insert(0, str(SCRIPTS_DIR))
+
+import stylometry_audit as sa  # noqa: E402
+
+
+def _write_minimal_docx(path: Path, paragraphs: list[str]) -> None:
+    body = "".join(
+        f"<w:p><w:r><w:t>{p}</w:t></w:r></w:p>" for p in paragraphs
+    )
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        f"<w:body>{body}</w:body></w:document>"
+    )
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("word/document.xml", xml.encode("utf-8"))
+
+
+def test_ai_sample_flagged_high_risk() -> None:
+    text = (FIXTURES_DIR / "ai_essay_sample.md").read_text(encoding="utf-8")
+    result = sa.audit_text(text, lang="en")
+    assert result["risk_level"] == "HIGH"
+    assert result["metrics"]["burstiness_cv"] < 0.30
+    assert len(result["ai_tells"]) >= 5
+    assert "not Turnitin" in result["disclaimer"]
+
+
+def test_human_sample_rated_low_risk() -> None:
+    text = (FIXTURES_DIR / "human_essay_sample.md").read_text(encoding="utf-8")
+    result = sa.audit_text(text, lang="en")
+    assert result["risk_level"] == "LOW"
+    assert result["metrics"]["burstiness_cv"] >= 0.45
+    assert result["ai_tells"] == []
+
+
+def test_short_and_empty_inputs_emit_insufficient_prose_warning() -> None:
+    for sample in ("", "Short sentence one. Short sentence two."):
+        result = sa.audit_text(sample, lang="en")
+        assert result["risk_level"] == "INSUFFICIENT_DATA"
+        assert "insufficient_prose" in result["warnings"]
+        assert result["metrics"]["burstiness_cv"] >= 0.0
+
+
+def test_abbreviation_and_decimal_splitting() -> None:
+    prose = (
+        "Smith et al. (2024, p. 14) analyzed v2.5 data; Fig. 3 shows 12.4% growth. "
+        "Next, we tested e.g. baseline runs against Dr. Tran's model."
+    )
+    sentences = sa.split_sentences(prose)
+    assert len(sentences) == 2
+
+
+def test_extract_qualifying_prose_strips_code_tables_and_references() -> None:
+    doc = (
+        "---\ntitle: Test\n---\n\n# Heading\n\n"
+        "First prose sentence with enough words to count cleanly.\n\n"
+        "| col1 | col2 |\n| --- | --- |\n| 1 | 2 |\n\n"
+        "```python\nprint('ignore me')\n```\n\n"
+        "> Quoted block ignored here.\n\n"
+        "## References\n\nDoe, J. (2024). Ignored reference entry.\n"
+    )
+    prose, excluded = sa.extract_qualifying_prose(doc)
+    assert "ignore me" not in prose
+    assert "Quoted block" not in prose
+    assert "Doe, J." not in prose
+    assert "First prose sentence" in prose
+    assert excluded["references_lines"] >= 1
+
+
+def test_vietnamese_ai_tells_and_utf8_docx(tmp_path: Path) -> None:
+    vi_text = (FIXTURES_DIR / "vi_report_sample.md").read_text(encoding="utf-8")
+    docx_path = tmp_path / "bao_cao.docx"
+    _write_minimal_docx(docx_path, [p for p in vi_text.splitlines() if p.strip()])
+
+    loaded = sa.read_document_text(docx_path)
+    assert "trí tuệ nhân tạo" in loaded
+    tells = sa.scan_ai_tells(loaded, lang="vi")
+    tell_ids = {t["pattern_id"] for t in tells}
+    assert {"V1", "V2", "V3"}.issubset(tell_ids)
+
+
+def test_corrupt_docx_raises_clean_cli_error(tmp_path: Path) -> None:
+    bad_docx = tmp_path / "broken.docx"
+    bad_docx.write_bytes(b"not a zip archive")
+    proc = subprocess.run(
+        [sys.executable, str(SCRIPTS_DIR / "stylometry_audit.py"), str(bad_docx)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    assert proc.returncode == 2
+    assert "Traceback" not in proc.stderr
+    assert "docx" in proc.stderr.lower()
+
+
+def test_voice_sample_delta_and_json_cli(tmp_path: Path) -> None:
+    draft = FIXTURES_DIR / "ai_essay_sample.md"
+    sample = FIXTURES_DIR / "human_essay_sample.md"
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPTS_DIR / "stylometry_audit.py"),
+            str(draft),
+            "--voice-sample",
+            str(sample),
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+    )
+    payload = json.loads(proc.stdout)
+    assert "voice_comparison" in payload
+    assert payload["voice_comparison"]["cv_delta"] < 0

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0
+
+- Added `--verify-before` protected-zone diffing (`verify_preserved_zones`) to guard numbers, dates, URLs, code blocks, and YAML frontmatter across rewrites.
+- Added `audit_citations` cross-checking numeric (`[1]`, `[1-3]`) and APA `(Author, Year)` citations against reference lists, plus `punct_entropy_bits`.
+- Extended Vietnamese AI patterns with `§V13–§V15` (preserving technical terminology) and added Reverse Outlining, Claim-Evidence Map, 5-Dimension Self-Review, and Outline Confirmation gates.
+
 ## 1.1.0
 
 - Added single-newline paragraph fallback in `stylometry_audit.py` for Word-pasted prose.

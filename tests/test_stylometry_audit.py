@@ -186,3 +186,73 @@ def test_vietnamese_v9_to_v12_tells() -> None:
     tell_ids = {t["pattern_id"] for t in sa.scan_ai_tells(vi_prose, lang="vi")}
     assert {"V9", "V10", "V11", "V12"}.issubset(tell_ids)
 
+
+def test_verify_preserved_zones_detects_lost_number_and_url() -> None:
+    before = "---\ntitle: A\n---\nLoad rose 14.8% (https://example.org/data) in `run_all()`."
+    after = "---\ntitle: A\n---\nLoad rose 15.0% in `run_all()`."
+    errs = sa.verify_preserved_zones(before, after)
+    zones = {e["zone"]: e for e in errs}
+    assert "numbers_dates" in zones and "14.8" in zones["numbers_dates"]["lost"]
+    assert "urls" in zones and "https://example.org/data" in zones["urls"]["lost"]
+    assert sa.verify_preserved_zones(before, before) == []
+
+
+def test_verify_before_missing_file_exits_cleanly(tmp_path: Path) -> None:
+    draft = tmp_path / "draft.md"
+    draft.write_text("Valid prose text.", encoding="utf-8")
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPTS_DIR / "stylometry_audit.py"),
+            str(draft),
+            "--verify-before",
+            str(tmp_path / "missing.md"),
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    assert proc.returncode == 2
+    assert "Traceback" not in proc.stderr
+
+
+def test_audit_citations_catches_orphans_and_skips_prose_years() -> None:
+    doc = (
+        "In 2024 the policy changed (in 2024). Prior work (Smith, 2024) and [1-2] showed gains, "
+        "while (Phantom, 2025) was never listed.\n\n"
+        "## References\n"
+        "[1] Tran, A. (2023). Queue study.\n"
+        "[2] Le, B. (2024). Slot rules.\n"
+        "[3] Unused, C. (2022). Uncited study.\n"
+        "Smith, J. (2024). Oversight.\n"
+    )
+    res = sa.audit_citations(doc)
+    assert "Phantom, 2025" in res["missing_in_references"]
+    assert not any(x == "2024" for x in res["missing_in_references"])
+    assert "[3]" in res["uncited_references"]
+    assert sa.audit_citations("No bibliography here (Smith, 2024) and (2024).") == {
+        "missing_in_references": [],
+        "uncited_references": [],
+    }
+
+
+def test_punctuation_entropy_zero_on_empty_or_plain_words() -> None:
+    assert sa._punctuation_entropy("") == 0.0
+    assert sa._punctuation_entropy("Words without punctuation") == 0.0
+    assert sa._punctuation_entropy("Wait: really? Yes, indeed; three items.") > 1.2
+
+
+def test_vietnamese_v13_to_v15_flags_cliches_preserves_tech_terms() -> None:
+    cliche_text = (
+        "Giải pháp này được xem là bước đột phá đánh dấu bước ngoặt và mở ra kỷ nguyên mới. "
+        "Chuyên gia cho rằng mô hình này là một trong những công cụ tốt nhất, qua đó khẳng định tương lai tươi sáng."
+    )
+    tech_text = (
+        "Nhóm tiến hành tối ưu hóa thuật toán sắp xếp và triển khai hệ thống trên máy chủ Apache "
+        "nhằm nâng cao tốc độ phản hồi truy vấn."
+    )
+    cliche_ids = {t["pattern_id"] for t in sa.scan_ai_tells(cliche_text, lang="vi")}
+    assert {"V13", "V14", "V15"}.issubset(cliche_ids)
+    assert sa.scan_ai_tells(tech_text, lang="vi") == []
+
+

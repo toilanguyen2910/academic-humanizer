@@ -11,6 +11,7 @@ import statistics
 import sys
 import zipfile
 import xml.etree.ElementTree as ET
+from collections import Counter
 from pathlib import Path
 
 DISCLAIMER = (
@@ -188,6 +189,37 @@ _TELL_RULES: tuple[tuple[str, str, str, re.Pattern[str]], ...] = (
         "VI empty necessity modal",
         "vi",
         re.compile(r"\b(?:cần thiết phải nhấn mạnh rằng|không thể phủ nhận rằng)\b", re.IGNORECASE),
+    ),
+    (
+        "V13",
+        "VI evasive copula or unnamed authority",
+        "vi",
+        re.compile(
+            r"\b(?:được xem là|được coi là|hiện diện như một|"
+            r"chuyên gia cho rằng|các nhà nghiên cứu chỉ ra|báo cáo ngành chỉ ra)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "V14",
+        "VI filler transition or superlative template",
+        "vi",
+        re.compile(
+            r"\b(?:qua đó (?:khẳng định|góp phần|nhấn mạnh|đề cao)|"
+            r"nhằm mục đích (?:nâng cao|khẳng định)|"
+            r"một trong những\b.{1,50}?\bnhất)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "V15",
+        "VI inflated cliché lexicon",
+        "vi",
+        re.compile(
+            r"\b(?:đánh dấu bước ngoặt|mở ra kỷ nguyên|kỷ nguyên mới|tương lai tươi sáng|"
+            r"hướng đi đúng đắn|di sản bền vững|tiềm năng to lớn|ấn tượng khó quên|in đậm dấu ấn)\b",
+            re.IGNORECASE,
+        ),
     ),
 )
 
@@ -428,6 +460,94 @@ def scan_hygiene_issues(text: str) -> list[dict[str, object]]:
     return issues
 
 
+def _punctuation_entropy(prose: str) -> float:
+    """Compute Shannon entropy in bits across prose punctuation marks."""
+    counts = Counter(ch for ch in prose if ch in ".,!?;:…—-")
+    total = sum(counts.values())
+    if total == 0:
+        return 0.0
+    return round(-sum((c / total) * math.log2(c / total) for c in counts.values()), 3)
+
+
+_PROTECTED_ZONES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("yaml_frontmatter", re.compile(r"\A---\r?\n.*?\r?\n---", re.DOTALL)),
+    ("code_blocks", re.compile(r"```.*?```", re.DOTALL)),
+    ("inline_code", re.compile(r"`[^`\n]+`")),
+    ("urls", re.compile(r"https?://[^\s)\]>]+")),
+    ("numbers_dates", re.compile(r"\d+(?:[.,]\d+)*")),
+)
+
+
+def verify_preserved_zones(before: str, after: str) -> list[dict[str, object]]:
+    """Compare protected spans (frontmatter, code, URLs, numbers) between two versions."""
+    errors: list[dict[str, object]] = []
+    for zone, rx in _PROTECTED_ZONES:
+        cb = Counter(m.group(0) for m in rx.finditer(before))
+        ca = Counter(m.group(0) for m in rx.finditer(after))
+        if cb != ca:
+            errors.append(
+                {
+                    "zone": zone,
+                    "lost": sorted((cb - ca).elements())[:10],
+                    "added": sorted((ca - cb).elements())[:10],
+                }
+            )
+    return errors
+
+
+_AUTHOR_YEAR_RE = re.compile(
+    r"\(([A-ZÀ-Ỹ][A-Za-zÀ-Ỹà-ỹ'’\-]+(?:\s+(?:et al\.|&\s+[A-ZÀ-Ỹ][A-Za-zÀ-Ỹà-ỹ'’\-]+))?,\s*\d{4}[a-z]?(?:,\s*pp?\.\s*[\d\-–]+)?)\)"
+)
+
+
+def audit_citations(text: str) -> dict[str, list[str]]:
+    """Cross-check in-text numeric and author-year citations against the reference list."""
+    ref_match = _REF_HEADER_RE.search(text)
+    if not ref_match:
+        return {"missing_in_references": [], "uncited_references": []}
+
+    body = text[: ref_match.start()]
+    refs_lines = [ln.strip() for ln in text[ref_match.end() :].splitlines() if ln.strip()]
+
+    cited_nums: set[int] = set()
+    for group in re.findall(r"\[(\d+(?:\s*[-–,]\s*\d+)*)\]", body):
+        for token in re.split(r"\s*,\s*", group):
+            if "-" in token or "–" in token:
+                lo, hi = re.split(r"\s*[-–]\s*", token, maxsplit=1)
+                if int(lo) <= int(hi) and int(hi) - int(lo) <= 100:
+                    cited_nums.update(range(int(lo), int(hi) + 1))
+            elif token.isdigit():
+                cited_nums.add(int(token))
+
+    ref_nums = {int(m.group(1)) for ln in refs_lines if (m := re.match(r"^\[(\d+)\]", ln))}
+    missing = [f"[{n}]" for n in sorted(cited_nums - ref_nums)]
+    uncited = [f"[{n}]" for n in sorted(ref_nums - cited_nums)]
+
+    cited_author_years: set[tuple[str, str]] = set()
+    refs_lower = [ln.lower() for ln in refs_lines]
+    for raw_cit in _AUTHOR_YEAR_RE.findall(body):
+        surname_m = re.match(r"([A-ZÀ-Ỹ][A-Za-zÀ-Ỹà-ỹ'’\-]+)", raw_cit)
+        year_m = re.search(r"\b(\d{4})\b", raw_cit)
+        if not surname_m or not year_m:
+            continue
+        key = (surname_m.group(1).lower(), year_m.group(1))
+        cited_author_years.add(key)
+        if not any(key[0] in ln and key[1] in ln for ln in refs_lower):
+            missing.append(raw_cit)
+
+    for ln in refs_lines:
+        if re.match(r"^\[\d+\]", ln):
+            continue
+        surname_m = re.match(r"([A-ZÀ-Ỹ][A-Za-zÀ-Ỹà-ỹ'’\-]+)", ln)
+        year_m = re.search(r"\((\d{4})[a-z]?\)", ln)
+        if surname_m and year_m:
+            pair = (surname_m.group(1).lower(), year_m.group(1))
+            if pair not in cited_author_years:
+                uncited.append(f"{surname_m.group(1)} ({year_m.group(1)})")
+
+    return {"missing_in_references": missing, "uncited_references": uncited}
+
+
 def _compute_core_metrics(prose: str, lang: str) -> dict[str, object]:
     paragraphs = [p.strip() for p in re.split(r"\n\s*\n", prose) if p.strip()]
     if len(paragraphs) <= 1 and "\n" in prose:
@@ -467,6 +587,7 @@ def _compute_core_metrics(prose: str, lang: str) -> dict[str, object]:
         "starter_diversity": starter_diversity,
         "academic_connector_starts": connector_count,
         "mtld_lexical_diversity": _compute_mtld(all_words),
+        "punct_entropy_bits": _punctuation_entropy(prose),
         "em_dash_per_100w": round(dash_count * 100 / max(1, qualifying_words), 2),
         "contractions_per_100w": round(contraction_count * 100 / max(1, qualifying_words), 2),
         "uniform_runs": _find_uniform_runs(sent_lengths),
@@ -500,7 +621,10 @@ def compare_voice(draft_metrics: dict[str, object], sample_text: str) -> dict[st
 
 
 def audit_text(
-    text: str, lang: str = "auto", voice_sample: str | None = None
+    text: str,
+    lang: str = "auto",
+    voice_sample: str | None = None,
+    before_text: str | None = None,
 ) -> dict[str, object]:
     """Run full prose extraction, burstiness metrics, AI-tell scan, and risk classification."""
     prose, excluded = extract_qualifying_prose(text)
@@ -508,6 +632,7 @@ def audit_text(
     metrics = _compute_core_metrics(prose, resolved_lang)
     tells = scan_ai_tells(prose, lang=resolved_lang)
     hygiene = scan_hygiene_issues(text)
+    citations = audit_citations(text)
     warnings: list[str] = []
 
     q_words = int(metrics["qualifying_words"])
@@ -549,10 +674,13 @@ def audit_text(
         "excluded": excluded,
         "ai_tells": tells,
         "hygiene_issues": hygiene,
+        "citation_issues": citations,
         "disclaimer": DISCLAIMER,
     }
     if voice_sample is not None:
         result["voice_comparison"] = compare_voice(metrics, voice_sample)
+    if before_text is not None:
+        result["verification_errors"] = verify_preserved_zones(before_text, text)
     return result
 
 
@@ -565,7 +693,7 @@ def _format_markdown(report: dict[str, object]) -> str:
         f"- Qualifying prose words: **{m['qualifying_words']}** (language: `{m['language']}`)",
         f"- Burstiness CV (SD/mean): **{m['burstiness_cv']}** (target >= 0.45; mean={m['mean_sentence_len']}, SD={m['sentence_len_sd']})",
         f"- Paragraph length CV: **{m['paragraph_cv']}** ({m['paragraph_count']} paragraphs)",
-        f"- Starter diversity: **{m['starter_diversity']}** | Academic connector starts: **{m['academic_connector_starts']}** | MTLD: **{m['mtld_lexical_diversity']}**",
+        f"- Starter diversity: **{m['starter_diversity']}** | Academic connector starts: **{m['academic_connector_starts']}** | MTLD: **{m['mtld_lexical_diversity']}** | Punct entropy: **{m['punct_entropy_bits']} bits**",
     ]
     if report["warnings"]:
         lines.append(f"- Warnings: `{', '.join(report['warnings'])}` (< {MIN_PROSE_WORDS} qualifying words)")
@@ -581,6 +709,19 @@ def _format_markdown(report: dict[str, object]) -> str:
         lines.append(f"## Formatting & Hygiene Issues ({len(report['hygiene_issues'])})")
         for h in report["hygiene_issues"]:
             lines.append(f"- [Line {h['line']} | {h['issue']}] `{h['match']}` in `{h['excerpt']}`")
+    ci = report.get("citation_issues", {})
+    if ci.get("missing_in_references") or ci.get("uncited_references"):
+        lines.append("")
+        lines.append("## Citation Cross-Check Issues")
+        if ci.get("missing_in_references"):
+            lines.append(f"- Missing in References: `{', '.join(ci['missing_in_references'])}`")
+        if ci.get("uncited_references"):
+            lines.append(f"- Uncited Reference entries: `{', '.join(ci['uncited_references'])}`")
+    if report.get("verification_errors"):
+        lines.append("")
+        lines.append("## Protected-Zone Verification Errors")
+        for err in report["verification_errors"]:
+            lines.append(f"- [{err['zone']}] lost={err['lost']} | added={err['added']}")
     if "voice_comparison" in report:
         vc = report["voice_comparison"]
         lines.append("")
@@ -594,6 +735,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Audit prose burstiness and AI writing tells.")
     parser.add_argument("input_path", type=Path, help="Path to .md, .txt, or .docx document")
     parser.add_argument("--voice-sample", type=Path, default=None, help="Optional author sample file")
+    parser.add_argument("--verify-before", type=Path, default=None, help="Original draft for protected-zone diff")
     parser.add_argument("--lang", choices=("auto", "en", "vi"), default="auto")
     parser.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON output")
     args = parser.parse_args(argv)
@@ -601,11 +743,14 @@ def main(argv: list[str] | None = None) -> int:
     try:
         draft_text = read_document_text(args.input_path)
         sample_text = read_document_text(args.voice_sample) if args.voice_sample else None
+        before_text = read_document_text(args.verify_before) if args.verify_before else None
     except ValueError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 2
 
-    report = audit_text(draft_text, lang=args.lang, voice_sample=sample_text)
+    report = audit_text(
+        draft_text, lang=args.lang, voice_sample=sample_text, before_text=before_text
+    )
     if args.as_json:
         print(json.dumps(report, ensure_ascii=False, indent=2))
     else:

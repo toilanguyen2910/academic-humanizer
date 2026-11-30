@@ -41,7 +41,7 @@ Works on `.md`, `.txt`, and `.docx` files using Python 3.11+ standard library on
 
 ```bash
 python scripts/stylometry_audit.py essay.docx --lang auto
-python scripts/stylometry_audit.py draft.md --voice-sample my_previous_paper.md --json
+python scripts/stylometry_audit.py draft.md --voice-sample my_previous_paper.md --verify-before original.md --json
 ```
 
 Check pattern parity against upstream `blader/humanizer`:
@@ -83,7 +83,7 @@ python scripts/sync_upstream.py
 | 25 | **Writing about the document instead of its subject** | Avoid self-referential filler unless formal dissertation roadmap |
 | 26 | **Re-explaining what the reader knows** | Skip textbook definitions in upper-level papers |
 
-### Vietnamese Academic Extensions (`§V1–§V12`)
+### Vietnamese Academic Extensions (`§V1–§V15`)
 
 | # | Pattern | Fix |
 |---|---|---|
@@ -99,7 +99,10 @@ python scripts/sync_upstream.py
 | V10 | **Cụm từ suy diễn sáo** | Replace *"Từ đó có thể thấy / Điều này cho thấy rằng"* with evidence |
 | V11 | **Đối lập hai vế máy móc** | Break forced *"Một mặt..., mặt khác..."* symmetry |
 | V12 | **Khẳng định tất yếu rỗng** | Cut *"Không thể phủ nhận rằng / Cần thiết phải nhấn mạnh rằng"* |
+| V13 | **Né động từ `là` và mượn uy tín không tên** | Replace *"được xem là"* with *là* and unnamed experts with `(Author, Year)` |
+| V14 | **Khuôn cầm canh và tối thượng sáo** | Cut *"qua đó khẳng định"* and unsupported *"một trong những ... nhất"* |
+| V15 | **Từ vựng thổi phồng sáo tiếng Việt** | Purge *"đánh dấu bước ngoặt / mở ra kỷ nguyên mới"*; keep tech terms |
 
 ## Attribution & License
 
-MIT License. Incorporates the 26-pattern taxonomy and portable skill packaging structure from [`blader/humanizer`](https://github.com/blader/humanizer) (Copyright © 2025 Siqi Chen, MIT License).
+MIT License. Incorporates pattern taxonomy and packaging structure from [`blader/humanizer`](https://github.com/blader/humanizer) (MIT), and draws stylometric verification and academic craft concepts from [`cuongducle/viet-humanize`](https://github.com/cuongducle/viet-humanize) (MIT) and [`Master-cai/Research-Paper-Writing-Skills`](https://github.com/Master-cai/Research-Paper-Writing-Skills) (MIT).

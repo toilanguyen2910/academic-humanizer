@@ -2,9 +2,17 @@ THIRD-PARTY ATTRIBUTION
 
 This project incorporates pattern definitions and packaging conventions adapted from:
 
-Humanizer (https://github.com/blader/humanizer)
-Copyright (c) 2025 Siqi Chen
-Licensed under the MIT License:
+1. Humanizer (https://github.com/blader/humanizer)
+   Copyright (c) 2025 Siqi Chen — MIT License
+
+2. viet-humanize (https://github.com/cuongducle/viet-humanize) — MIT License
+   (Empirical Vietnamese stylometry concepts, punctuation entropy, and protected-zone verification pattern)
+
+3. Research-Paper-Writing-Skills (https://github.com/Master-cai/Research-Paper-Writing-Skills)
+   Copyright (c) 2026 Master-cai — MIT License
+   (Reverse outlining, claim-evidence alignment, and 5-dimension self-review structure)
+
+MIT License Text:
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

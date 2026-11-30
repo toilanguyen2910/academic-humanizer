@@ -21,3 +21,29 @@ During any drafting, humanizing, or audit-rewrite pass, treat the following span
 
 - **Zero fabricated sources:** Never invent author names, DOIs, journal titles, page numbers, or statistics. If the user's outline lacks a citation for an empirical claim, insert `[CITE NEEDED: topic]` and flag it clearly.
 - **Fact-preservation check:** After rewriting any paragraph, verify every date, number, entity name, and causal direction matches the source notes.
+
+## Reverse Outlining & Paragraph Craft
+
+Before finalizing any section, test each paragraph as an independent unit:
+
+1. **One message per paragraph:** State the paragraph's core claim in its opening sentence and link each following sentence via cause, contrast, evidence, or boundary condition.
+2. **Reverse outline check:** Extract `(Thesis) <- (Paragraph Topic Sentence) <- (Concrete Evidence)` for the section. Cut or merge any paragraph whose topic sentence does not advance the section's core argument.
+
+## Claim-Evidence Alignment Map
+
+Verify major Introduction, Abstract, and Discussion claims before delivery:
+
+| Claim | Supporting Evidence / Citation | Status |
+|---|---|---|
+| Exact empirical or analytical claim | Specific figure, table, dataset, or `(Author, Year)` | `supported` / `needs evidence` |
+
+Never ship an unsupported `needs evidence` claim in Abstract or Conclusion—either add verified user evidence or narrow the claim's scope.
+
+## 5-Dimension Self-Review Gate
+
+Scan the finished draft as a skeptical reviewer across five axes:
+1. **Contribution:** Is the specific problem gap or deliverable clear without inflated significance?
+2. **Writing clarity:** Are technical terms defined before reuse and transitions explicit?
+3. **Empirical strength:** Do numbers, tables, or citations back every quantitative assertion?
+4. **Completeness:** Are limitations, scope bounds, and edge conditions stated honestly?
+5. **Method soundness:** Can the implementation or methodology steps be followed reproducibly?

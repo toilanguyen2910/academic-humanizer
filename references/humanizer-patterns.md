@@ -108,7 +108,9 @@ Do not re-define foundational textbook terms (`machine learning`, `supply and de
 
 ---
 
-## G. Vietnamese Academic Tells (§V1–§V12)
+## G. Vietnamese Academic Tells (§V1–§V15)
+
+> **Synonym-spinning warning:** Do not mechanically rotate technical terms or ordinary verbs (`tối ưu hóa`, `nâng cao`, `triển khai`) with rare synonyms to boost lexical diversity; artificial synonym rotation increases AI-paraphraser signatures (`MATTR` inflation) and hurts domain precision.
 
 ### V1. Mở đầu sáo rỗng theo bối cảnh
 Cut *"Trong bối cảnh hiện nay / toàn cầu hóa / kỷ nguyên số"*. Open with the specific research problem, policy, or dataset.
@@ -145,3 +147,12 @@ Break forced *"Một mặt..., mặt khác..."* symmetry unless weighing two gen
 
 ### V12. Khẳng định tất yếu rỗng
 Remove *"Không thể phủ nhận rằng"* and *"Cần thiết phải nhấn mạnh rằng"*; state the claim directly with supporting evidence.
+
+### V13. Né động từ `là` và mượn uy tín không tên
+Replace *"được xem là"*, *"được coi là"*, *"hiện diện như một"* with direct *là* or specific functional verbs; replace *"chuyên gia cho rằng"*, *"các nhà nghiên cứu chỉ ra"*, *"báo cáo ngành chỉ ra"* with exact cited sources `(Author, Year)`.
+
+### V14. Khuôn cầm canh và tối thượng sáo
+Cut dangling filler clauses (*"qua đó khẳng định..."*, *"nhằm mục đích nâng cao..."*) and unsupported superlatives (*"một trong những ... nhất"*). State the concrete result or comparative benchmark instead.
+
+### V15. Từ vựng thổi phồng sáo tiếng Việt
+Purge unmistakable clichés (*"đánh dấu bước ngoặt"*, *"mở ra kỷ nguyên mới"*, *"tương lai tươi sáng"*, *"hướng đi đúng đắn"*, *"di sản bền vững"*, *"tiềm năng to lớn"*, *"ấn tượng khó quên"*, *"in đậm dấu ấn"*). Keep ordinary technical verbs (`tối ưu hóa`, `nâng cao`, `triển khai`, `ứng dụng`) untouched when used accurately.

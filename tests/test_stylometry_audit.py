@@ -66,6 +66,8 @@ def test_extract_qualifying_prose_strips_code_tables_and_references() -> None:
     doc = (
         "---\ntitle: Test\n---\n\n# Heading\n\n"
         "First prose sentence with enough words to count cleanly.\n\n"
+        "- Bullet item ignored here\n"
+        "1. Numbered list item ignored here\n\n"
         "| col1 | col2 |\n| --- | --- |\n| 1 | 2 |\n\n"
         "```python\nprint('ignore me')\n```\n\n"
         "> Quoted block ignored here.\n\n"
@@ -73,10 +75,30 @@ def test_extract_qualifying_prose_strips_code_tables_and_references() -> None:
     )
     prose, excluded = sa.extract_qualifying_prose(doc)
     assert "ignore me" not in prose
+    assert "Bullet item" not in prose
+    assert "Numbered list" not in prose
     assert "Quoted block" not in prose
     assert "Doe, J." not in prose
     assert "First prose sentence" in prose
+    assert excluded["list_lines"] == 2
     assert excluded["references_lines"] >= 1
+
+
+def test_docx_skips_table_cells(tmp_path: Path) -> None:
+    docx_path = tmp_path / "with_table.docx"
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        "<w:body>"
+        "<w:p><w:r><w:t>Body sentence stays in prose.</w:t></w:r></w:p>"
+        "<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Table Cell Metric 99%</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"
+        "</w:body></w:document>"
+    )
+    with zipfile.ZipFile(docx_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("word/document.xml", xml.encode("utf-8"))
+    loaded = sa.read_document_text(docx_path)
+    assert "Body sentence stays in prose." in loaded
+    assert "Table Cell Metric" not in loaded
 
 
 def test_vietnamese_ai_tells_and_utf8_docx(tmp_path: Path) -> None:

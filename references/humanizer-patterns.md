@@ -110,26 +110,26 @@ Do not re-define foundational textbook terms (`machine learning`, `supply and de
 
 ## G. Vietnamese Academic Tells (§V1–§V8)
 
-### V1. Mở đầu sáo rỗng theo bối cảnh (`Trong bối cảnh hiện nay`)
+### V1. Mở đầu sáo rỗng theo bối cảnh
 Cut *"Trong bối cảnh hiện nay / toàn cầu hóa / kỷ nguyên số"*. Open with the specific research problem, policy, or dataset.
 
-### V2. Cấu trúc đối xứng giả (`Không chỉ... mà còn...`)
+### V2. Cấu trúc đối xứng giả
 Avoid repeating *"Không chỉ A mà còn B"* across paragraphs. State A and B directly with explicit causal or empirical links.
 
-### V3. Cụm từ thổi phồng vai trò (`Đóng vai trò then chốt / quan trọng`)
+### V3. Cụm từ thổi phồng vai trò
 Replace *"đóng vai trò quan trọng/then chốt"* with the measurable effect or concrete function in the system.
 
-### V4. Kết đoạn công thức (`Nhìn chung / Tổng kết lại`)
+### V4. Kết đoạn công thức
 Cut *"Nhìn chung"*, *"Tổng kết lại"*, *"Tóm lại"*. End paragraphs on a concrete implication, boundary condition, or data result.
 
-### V5. Sáo ngữ hai chiều (`Mở ra nhiều cơ hội và thách thức`)
+### V5. Sáo ngữ hai chiều
 Replace *"mở ra nhiều cơ hội và thách thức"* with the exact benefit and exact constraint supported by evidence.
 
-### V6. Chuỗi từ nối cơ học (`Bên cạnh đó / Thêm vào đó / Hơn thế nữa`)
+### V6. Chuỗi từ nối cơ học
 Never chain *"Bên cạnh đó"*, *"Thêm vào đó"*, *"Hơn thế nữa"*, *"Ngoài ra"* at the start of consecutive sentences or paragraphs. Connect paragraphs through shared concepts or contrast instead.
 
-### V7. Danh hóa rỗng (`Mang tính chất`)
+### V7. Danh hóa rỗng
 Replace *"mang tính chất đột phá/cấp thiết"* with direct verbs or concrete adjectives backed by evidence.
 
-### V8. Khẳng định quy nạp sáo (`Là minh chứng rõ nét`)
+### V8. Khẳng định quy nạp sáo
 Replace *"là minh chứng rõ nét cho..."* with *"kết quả từ [nguồn/bảng] cho thấy..."*.

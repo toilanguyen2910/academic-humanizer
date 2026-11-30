@@ -90,7 +90,7 @@ _TELL_RULES: tuple[tuple[str, str, str, re.Pattern[str]], ...] = (
             r"intricate|intricacies|underscore[sd]?|showcase[sd]?|garner(?:ed|s)?|"
             r"testament|transformative|groundbreaking|meticulous(?:ly)?|"
             r"evolving landscape|foster(?:ing|ed|s)?|leverage[sd]?|streamline[sd]?|"
-            r"empower(?:ing|ed|s)?)\b",
+            r"empower(?:ing|ed|s)?|quietly)\b",
             re.IGNORECASE,
         ),
     ),
@@ -196,19 +196,31 @@ def read_document_text(path: Path) -> str:
         except ET.ParseError as exc:
             raise ValueError(f"Malformed XML inside .docx '{path.name}': {exc}") from exc
         ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
+        body = root.find("w:body", ns)
+        container = body if body is not None else root
         paragraphs: list[str] = []
-        for para in root.findall(".//w:p", ns):
-            runs = [node.text for node in para.findall(".//w:t", ns) if node.text]
-            joined = "".join(runs).strip()
-            if joined:
-                paragraphs.append(joined)
+        # Skip <w:tbl> cells so data tables do not skew prose burstiness metrics.
+        for child in container:
+            if child.tag.endswith("}tbl"):
+                continue
+            for para in [child] if child.tag.endswith("}p") else child.findall(".//w:p", ns):
+                runs = [node.text for node in para.findall(".//w:t", ns) if node.text]
+                joined = "".join(runs).strip()
+                if joined:
+                    paragraphs.append(joined)
         return "\n\n".join(paragraphs)
     raise ValueError(f"Unsupported file extension '{suffix}'. Expected .md, .txt, or .docx.")
 
 
 def extract_qualifying_prose(text: str) -> tuple[str, dict[str, int]]:
-    """Strip frontmatter, code blocks, headings, tables, blockquotes, and references."""
-    excluded = {"code_lines": 0, "table_lines": 0, "blockquote_lines": 0, "references_lines": 0}
+    """Strip frontmatter, code blocks, headings, lists, tables, blockquotes, and references."""
+    excluded = {
+        "code_lines": 0,
+        "list_lines": 0,
+        "table_lines": 0,
+        "blockquote_lines": 0,
+        "references_lines": 0,
+    }
     cleaned = re.sub(r"\A---\r?\n.*?\r?\n---\r?\n?", "", text, flags=re.DOTALL)
 
     ref_match = _REF_HEADER_RE.search(cleaned)
@@ -235,6 +247,9 @@ def extract_qualifying_prose(text: str) -> tuple[str, dict[str, int]]:
             continue
         if stripped.startswith("|") and "|" in stripped[1:]:
             excluded["table_lines"] += 1
+            continue
+        if re.match(r"^(?:[-*+]\s+|\d+[.)]\s+)", stripped):
+            excluded["list_lines"] += 1
             continue
         if stripped.startswith(">"):
             excluded["blockquote_lines"] += 1

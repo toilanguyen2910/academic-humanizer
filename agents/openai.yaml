@@ -1,0 +1,4 @@
+interface:
+  display_name: "Academic Humanizer"
+  short_description: "Draft and humanize essays and reports in your own academic voice"
+  default_prompt: "Use $academic-humanizer to draft or refine this essay in my voice while keeping citations and facts intact."

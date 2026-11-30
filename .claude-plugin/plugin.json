@@ -1,0 +1,23 @@
+{
+  "name": "academic-humanizer",
+  "description": "Draft and humanize academic essays and research reports with low AI-detection risk while preserving citations, formal register, and author voice.",
+  "version": "1.0.0",
+  "author": {
+    "name": "toilanguyen2910",
+    "url": "https://github.com/toilanguyen2910"
+  },
+  "homepage": "https://github.com/toilanguyen2910/academic-humanizer",
+  "repository": "https://github.com/toilanguyen2910/academic-humanizer",
+  "license": "MIT",
+  "keywords": [
+    "writing",
+    "academic",
+    "humanizer",
+    "stylometry",
+    "essays",
+    "research-reports"
+  ],
+  "skills": [
+    "./"
+  ]
+}

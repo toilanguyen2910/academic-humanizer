@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+  "name": "academic-humanizer",
+  "owner": {
+    "name": "toilanguyen2910",
+    "url": "https://github.com/toilanguyen2910"
+  },
+  "description": "Install Academic Humanizer as a Claude plugin.",
+  "plugins": [
+    {
+      "name": "academic-humanizer",
+      "source": "./",
+      "description": "Draft and humanize academic essays and research reports with low AI-detection risk while preserving citations, formal register, and author voice.",
+      "license": "MIT",
+      "keywords": [
+        "writing",
+        "academic",
+        "humanizer",
+        "stylometry"
+      ]
+    }
+  ]
+}

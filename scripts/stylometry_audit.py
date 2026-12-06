@@ -947,22 +947,19 @@ def _paragraph_evidence(paragraphs: list[str], lang: str) -> list[dict[str, obje
             continue
 
         numbers_all = _NUMERIC_TOKEN_RE.findall(para)
-        numbers = 0
-        for tok in numbers_all:
-            if tok not in seen_numbers:
-                seen_numbers.add(tok)
-                numbers += 1
+        # Distinctness is judged WITHIN the paragraph: restating a figure once here is
+        # fine (a findings paragraph legitimately re-quotes the median), but a figure
+        # repeated many times inside one paragraph is padding, not evidence.
+        numbers = len(set(numbers_all))
 
         citations = len(_CITATION_TOKEN_RE.findall(para))
 
-        caps = 0
+        caps_all = []
         for sent in split_sentences(para):
             for tok in _WORD_RE.findall(sent)[1:]:
                 if tok[:1].isupper() and not tok.isupper():
-                    key = tok.lower()
-                    if key not in seen_names:
-                        seen_names.add(key)
-                        caps += 1
+                    caps_all.append(tok.lower())
+        caps = len(set(caps_all))
 
         connective = len(_REASONING_CONNECTIVE_RE.findall(para))
         measurements = len(_MEASURE_REFERENCE_RE.findall(para))
@@ -994,11 +991,19 @@ def _paragraph_evidence(paragraphs: list[str], lang: str) -> list[dict[str, obje
         # The junk probe — buzzword paragraphs plus one repeated place name each — fails
         # all three: the name is not distinct, and no measurement is referenced.
         mentions_figure = len(numbers_all) > 0
+        # A figure restated to fill space is not evidence: require that the paragraph is
+        # not almost entirely repetition of one or two clauses.
+        distinct_clauses = len({s.lower().strip() for s in split_sentences(para)})
+        repetitive = len(split_sentences(para)) >= 3 and distinct_clauses <= 2
         interpretive = (
             (measurements >= 1 and quant_claims >= 1)
             or (mentions_figure and quant_claims >= 1)
         )
-        anchored = not boilerplate and (density >= 1.5 or interpretive)
+        anchored = (
+            not boilerplate
+            and not repetitive
+            and (density >= 1.5 or interpretive)
+        )
         rows.append(
             {
                 "paragraph": i,

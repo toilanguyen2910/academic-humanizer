@@ -585,13 +585,28 @@ def test_evidence_cannot_be_faked_with_a_repeated_place_name() -> None:
     assert spoof["risk_level"] != "LOW"
 
 
-def test_evidence_repeated_figures_count_once() -> None:
-    """The same figure restated in every paragraph is not fresh evidence."""
-    para = "The median wait fell from 9.6 to 5.2 minutes across all 412 recorded encounters."
-    doc = "\n\n".join([para] * 10)
-    rows = sa._paragraph_evidence([para] * 10, "en")
-    assert rows[0]["numbers"] == 3, "first paragraph counts its figures"
-    assert rows[1]["numbers"] == 0, "later paragraphs restate figures already used"
+def test_evidence_repeated_figures_count_once_per_paragraph() -> None:
+    """A figure restated many times inside one paragraph is padding, not evidence.
+
+    Distinctness is judged within the paragraph, not document-wide: a findings
+    paragraph legitimately re-quotes a median established earlier in the paper, so
+    document-wide first-use counting starved real result paragraphs.
+    """
+    padded = (
+        "The wait fell by 4.4 minutes. The wait fell by 4.4 minutes. "
+        "The wait fell by 4.4 minutes."
+    )
+    rows = sa._paragraph_evidence([padded], "en")
+    assert rows[0]["numbers"] == 1, "one distinct figure, not three"
+    assert rows[0]["starved"] is True, "a three-sentence drumbeat is not an anchor"
+
+    findings = (
+        "Across the 393 analysable encounters, the median wait for physician acceptance "
+        "was 5.2 minutes and the median wait for triage was 1.8 minutes."
+    )
+    row = sa._paragraph_evidence([findings], "en")[0]
+    assert row["numbers"] == 3
+    assert row["starved"] is False
 
 
 def test_rhythm_band_is_length_normalised() -> None:

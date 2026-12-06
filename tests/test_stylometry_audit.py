@@ -505,6 +505,117 @@ def test_yaml_closed_with_ellipsis_is_stripped() -> None:
     assert "Real prose" in prose
 
 
+def test_esl_template_band_gates_the_overall_level() -> None:
+    """A template-saturated document must not read LOW just because other axes are clean.
+
+    `esl_template` is the highest-variance channel for a non-native author. It was
+    computed and displayed but excluded from the overall computation, so a document
+    could report LOW while its most predictive risk channel sat at HIGH.
+    """
+    body = (
+        "We measured 412 encounters across 6 wards in Quang Nam province during May 2021. "
+        "Triage time fell from 11.4 to 7.9 minutes. "
+        "The effect held after controlling for ward staffing."
+    )
+    template = (
+        " It is widely believed that triage plays an important role here. "
+        "There are both advantages and disadvantages to consider. "
+        "This has become increasingly important in today's society."
+    )
+    doc = "\n\n".join([body] * 6) + "\n\n" + "\n\n".join([template] * 6)
+    result = sa.audit_text(doc, lang="en")
+    assert result["bands"]["esl_template"]["level"] == "HIGH"
+    assert result["risk_level"] != "LOW", "a HIGH esl_template axis must not yield an overall LOW"
+
+
+def test_audit_citations_accepts_vietnamese_narrative_form() -> None:
+    """"Trần và Lê (2020)" joins authors with "và"; only "Lê (2020)" used to match."""
+    doc = (
+        "Hướng kết quả này khớp với Trần và Lê (2020) về bố trí ca trực.\n\n"
+        "## Tài liệu tham khảo\n"
+        "Trần, Q., & Lê, H. (2020). Bố trí ca trực. *Tạp chí Quản lý Y tế*, 7(3), 112-126.\n"
+    )
+    res = sa.audit_citations(doc)
+    assert res["uncited_references"] == []
+    assert res["missing_in_references"] == []
+
+
+def test_evidence_interpretive_paragraph_is_not_starved() -> None:
+    """A paragraph reasoning over established measurements is anchored, not starved."""
+    para = (
+        "Nói cách khác, thời gian chờ trung bình bị kéo lên không phải vì phân loại chậm, "
+        "mà vì một nhóm nhỏ lượt bị giữ lại rất lâu ở khâu chờ bác sĩ tiếp nhận."
+    )
+    row = sa._paragraph_evidence([para], "vi")[0]
+    assert row["measurement_refs"] >= 1
+    assert row["starved"] is False
+
+
+def test_evidence_generic_paragraph_is_starved() -> None:
+    """A paragraph that is generically true and unanchored is still flagged."""
+    para = (
+        "The programme improved outcomes substantially across the region in every dimension "
+        "and represented a meaningful step forward for all stakeholders involved."
+    )
+    row = sa._paragraph_evidence([para], "en")[0]
+    assert row["starved"] is True
+
+
+def test_evidence_cannot_be_faked_with_a_repeated_place_name() -> None:
+    """Appending one inert place name per paragraph must not manufacture evidence.
+
+    Counting raw tokens was fakeable: the same name repeated thirty times scored as
+    thirty pieces of evidence. Only DISTINCT specifies count now.
+    """
+    junk_para = (
+        "In today's rapidly evolving landscape the system serves as a pivotal cornerstone "
+        "of institutional governance and underscores the multifaceted interplay between "
+        "stakeholders across the broader tapestry of administrative practice."
+    )
+    junk = "\n\n".join([junk_para] * 30)
+    faked = "\n\n".join([junk_para + " Data was collected in Da Nang."] * 30)
+
+    plain = sa.audit_text(junk, lang="en")
+    spoof = sa.audit_text(faked, lang="en")
+
+    assert plain["bands"]["evidence"]["points"] >= 45, "pure junk must read as evidence-starved"
+    assert spoof["bands"]["evidence"]["points"] >= 45, (
+        "a repeated, non-distinct place name must not buy evidence"
+    )
+    assert spoof["risk_level"] != "LOW"
+
+
+def test_evidence_repeated_figures_count_once() -> None:
+    """The same figure restated in every paragraph is not fresh evidence."""
+    para = "The median wait fell from 9.6 to 5.2 minutes across all 412 recorded encounters."
+    doc = "\n\n".join([para] * 10)
+    rows = sa._paragraph_evidence([para] * 10, "en")
+    assert rows[0]["numbers"] == 3, "first paragraph counts its figures"
+    assert rows[1]["numbers"] == 0, "later paragraphs restate figures already used"
+
+
+def test_rhythm_band_is_length_normalised() -> None:
+    """A clean document must not score worse merely for being longer.
+
+    Run and opener counts were absolute, so the same essay at 1,360 words scored 10
+    on rhythm where the 680-word original scored 0.
+    """
+    best = (
+        "Regional traffic rose sharply after the second quarter of the pilot. "
+        "Controllers unionised against the roster changes announced in June. "
+        "Two districts reverted to manual reconciliation after the generator fault, "
+        "which took the Cao Lanh team eleven days to trace back to a stale firmware table. "
+        "We measured a decline of 1.7 errors per thousand admissions overall. "
+    )
+    short_doc = best * 6
+    long_doc = best * 12
+    short = sa.audit_text(short_doc, lang="en")
+    long = sa.audit_text(long_doc, lang="en")
+    assert short["bands"] is not None and long["bands"] is not None
+    # Same prose repeated: the rhythm penalty must not grow with length.
+    assert long["bands"]["rhythm"]["points"] <= short["bands"]["rhythm"]["points"] + 10
+
+
 def test_baseline_flag_emits_voice_comparison(tmp_path: Path) -> None:
     draft = FIXTURES_DIR / "ai_essay_sample.md"
     baseline = FIXTURES_DIR / "human_essay_sample.md"

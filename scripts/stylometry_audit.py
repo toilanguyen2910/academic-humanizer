@@ -385,6 +385,30 @@ _REASONING_CONNECTIVE_RE = re.compile(
     re.IGNORECASE,
 )
 _NUMERIC_TOKEN_RE = re.compile(r"(?<![\w.])\d+(?:[.,]\d+)*(?![\w])")
+# A paragraph that reasons about a measurement references one without restating it.
+# Counting only fresh figures marked every interpretive paragraph as "starved", which
+# is a false signal: the failure mode we care about is a paragraph that is generically
+# true and unanchored, not one that cites a figure established two paragraphs earlier.
+_MEASURE_REFERENCE_RE = re.compile(
+    r"\b(?:per cent|percent|percentage|share|rate|ratio|median|mean|average|"
+    r"standard deviation|percentile|confidence interval|sample|baseline|threshold|"
+    r"trung vị|trung bình|tỉ lệ|tỷ lệ|phần trăm|độ lệch|phân vị|khoảng tin cậy|"
+    r"mẫu|ngưỡng|trung bình cộng|số liệu|kết quả đo)\b",
+    re.IGNORECASE,
+)
+
+# Words that make a clause a *claim about quantity or mechanism* rather than filler.
+# Cited together with a measurement reference, they distinguish "reasons over the data"
+# from "says something generically true".
+_QUANT_CLAIM_RE = re.compile(
+    r"\b(?:increased|decreased|fell|rose|higher|lower|more|less|fewer|greater|smaller|"
+    r"double|doubled|triple|half|third|quarter|quarter of|majority|minority|"
+    r"concentrated|concentrates|persisted|held|survived|held constant|controlled|"
+    r"tăng|giảm|cao hơn|thấp hơn|nhiều hơn|ít hơn|lớn hơn|nhỏ hơn|gấp đôi|gấp ba|"
+    r"một nửa|một phần ba|phần tư|chiếm|tập trung|không đổi|giữ nguyên|kiểm soát|"
+    r"kéo lên|làm tăng|làm giảm)\b",
+    re.IGNORECASE,
+)
 _CITATION_TOKEN_RE = re.compile(
     r"\([A-ZÀ-Ỹ][A-Za-zÀ-Ỹ'’\-]+(?:\s+(?:et al\.?|&\s+[A-ZÀ-Ỹ][A-Za-zÀ-Ỹ'’\-]+))?,"
     r"\s*\d{4}[a-z]?\)|\[\d+(?:[-,–]\s*\d+)*\]"
@@ -825,9 +849,11 @@ _AUTHOR_YEAR_RE = re.compile(
     r"\s*\d{4}[a-z]?(?:,\s*pp?\.\s*[\d\-–]+)?)\)"
 )
 # Narrative APA form: "Tran and Le (2024) report ..." / "Tran et al. (2024)".
+# Vietnamese joins authors with "và", which previously fell through to matching only the
+# second surname and reporting the first as an uncited reference.
 _NARRATIVE_CITATION_RE = re.compile(
     r"\b([A-ZÀ-Ỹ][A-Za-zÀ-Ỹà-ỹ'’\-]+)"
-    r"(?:\s+(?:and|&)\s+([A-ZÀ-Ỹ][A-Za-zÀ-Ỹà-ỹ'’\-]+)|\s+et\s+al\.?)?"
+    r"(?:\s+(?:và|and|&)\s+([A-ZÀ-Ỹ][A-Za-zÀ-Ỹà-ỹ'’\-]+)|\s+et\s+al\.?)?"
     r"\s+\((\d{4})[a-z]?\)"
 )
 
@@ -899,24 +925,80 @@ def _paragraph_evidence(paragraphs: list[str], lang: str) -> list[dict[str, obje
     """Per-paragraph count of the tokens a generic model has no reason to emit.
 
     Turnitin scores paragraphs, and specificity is the axis that separates an author
-    from a generator. A paragraph with no figures, names, or citations is the paragraph
-    most likely to be flagged — that is the signal this reports.
+    from a generator. Counting *tokens* alone was fakeable: appending "Data was
+    collected in Da Nang." to each paragraph drove the band to zero with the prose
+    untouched. Three things close that hole:
+
+    1. **Distinctness.** A name or a figure repeated across every paragraph is a
+       template, not evidence. Only the first occurrence in the document counts.
+    2. **Density floor.** Probes showed two capitalised tokens can carry ~130 words, so
+       a low token-per-word ratio cannot be anchored, however many names are present.
+    3. **Boilerplate penalty.** A paragraph whose non-numeric content repeats almost
+       verbatim with another paragraph carries no new information.
     """
+    seen_numbers: set[str] = set()
+    seen_names: set[str] = set()
+    seen_lines: list[list[str]] = []
     rows: list[dict[str, object]] = []
+
     for i, para in enumerate(paragraphs, start=1):
         words = _tokenize_words(para, lang)
         if not words:
             continue
-        numbers = len(_NUMERIC_TOKEN_RE.findall(para))
+
+        numbers_all = _NUMERIC_TOKEN_RE.findall(para)
+        numbers = 0
+        for tok in numbers_all:
+            if tok not in seen_numbers:
+                seen_numbers.add(tok)
+                numbers += 1
+
         citations = len(_CITATION_TOKEN_RE.findall(para))
-        # Mid-sentence capitalised words that are not sentence or heading starts.
+
         caps = 0
         for sent in split_sentences(para):
             for tok in _WORD_RE.findall(sent)[1:]:
                 if tok[:1].isupper() and not tok.isupper():
-                    caps += 1
+                    key = tok.lower()
+                    if key not in seen_names:
+                        seen_names.add(key)
+                        caps += 1
+
         connective = len(_REASONING_CONNECTIVE_RE.findall(para))
-        density = (numbers + citations + caps) * 100 / max(1, len(words))
+        measurements = len(_MEASURE_REFERENCE_RE.findall(para))
+        quant_claims = len(_QUANT_CLAIM_RE.findall(para))
+
+        # Boilerplate: near-identical non-numeric content to an earlier paragraph.
+        stripped = [
+            w.lower()
+            for w in _WORD_RE.findall(_NUMERIC_TOKEN_RE.sub(" ", para))
+        ]
+        boilerplate = False
+        for prev in seen_lines:
+            if not prev or not stripped:
+                continue
+            overlap = len(set(stripped) & set(prev)) / max(1, len(set(stripped)))
+            if overlap >= 0.85 and abs(len(prev) - len(stripped)) <= max(3, len(prev) * 0.1):
+                boilerplate = True
+                break
+        seen_lines.append(stripped)
+
+        specific = numbers + citations + caps
+        density = specific * 100 / max(1, len(words))
+        # Anchored if any of three things holds:
+        #  1. it carries enough DISTINCT specifics per word (numbers/names/citations
+        #     that are new to the document — repetition cannot manufacture this);
+        #  2. it makes an interpretive claim about a measurement (references a measured
+        #     quantity AND asserts direction or magnitude);
+        #  3. it states a concrete figure and says something quantitative about it.
+        # The junk probe — buzzword paragraphs plus one repeated place name each — fails
+        # all three: the name is not distinct, and no measurement is referenced.
+        mentions_figure = len(numbers_all) > 0
+        interpretive = (
+            (measurements >= 1 and quant_claims >= 1)
+            or (mentions_figure and quant_claims >= 1)
+        )
+        anchored = not boilerplate and (density >= 1.5 or interpretive)
         rows.append(
             {
                 "paragraph": i,
@@ -924,9 +1006,13 @@ def _paragraph_evidence(paragraphs: list[str], lang: str) -> list[dict[str, obje
                 "numbers": numbers,
                 "citations": citations,
                 "proper_nouns": caps,
+                "distinct_specifies": specific,
                 "reasoning_connectives": connective,
+                "measurement_refs": measurements,
+                "quant_claims": quant_claims,
+                "boilerplate": boilerplate,
                 "evidence_per_100w": round(density, 2),
-                "starved": density < 1.5,
+                "starved": not anchored,
             }
         )
     return rows
@@ -1096,9 +1182,17 @@ def _score_bands(
 
     cv = float(metrics["burstiness_cv"])
     rhythm = min(40, round(max(0.0, 0.45 - cv) * 140))
-    rhythm += min(24, len(metrics["uniform_runs"]) * 12)
-    rhythm += min(24, len(metrics["repeated_openers"]) * 12)
-    if float(metrics["starter_diversity"]) < 0.65 and int(metrics["sentence_count"]) >= 6:
+
+    # Run and opener counts were scored as absolute counts, which penalised length:
+    # a 680-word draft scored 0 and the same draft at 1,360 words scored 10 purely
+    # because it had more sentences. Express both as a RATE per 100 sentences so a
+    # document is not judged harder merely for being longer.
+    n_sentences = max(1, int(metrics["sentence_count"]))
+    uniform_rate = len(metrics["uniform_runs"]) * 100 / n_sentences
+    opener_rate = len(metrics["repeated_openers"]) * 100 / n_sentences
+    rhythm += min(24, round(uniform_rate * 4.8))
+    rhythm += min(24, round(opener_rate * 4.8))
+    if float(metrics["starter_diversity"]) < 0.65 and n_sentences >= 6:
         rhythm += 10
     if int(metrics["academic_connector_starts"]) >= 3:
         rhythm += 12
@@ -1119,10 +1213,12 @@ def _score_bands(
             evidence = round(evidence * 0.5)
 
     # Overall band is the worst axis: a passage can be rhythmically human and still be
-    # evidence-starved, which is the failure mode that actually survives paraphrase.
-    overall = "HIGH" if "HIGH" in (_band(rhythm), _band(lexicon), _band(evidence)) else (
-        "MODERATE" if "MODERATE" in (_band(rhythm), _band(lexicon), _band(evidence)) else "LOW"
-    )
+    # evidence-starved or template-saturated, which are the failure modes that actually
+    # survive paraphrase. `esl_template` MUST be in this tuple — it is the highest-variance
+    # channel for a non-native author, and omitting it let an essay read LOW while the
+    # channel that most predicts its risk sat at HIGH.
+    _axes = (_band(rhythm), _band(lexicon), _band(esl), _band(evidence))
+    overall = "HIGH" if "HIGH" in _axes else ("MODERATE" if "MODERATE" in _axes else "LOW")
     return {
         "rhythm": {"points": rhythm, "level": _band(rhythm)},
         "lexicon": {"points": lexicon, "level": _band(lexicon), "per_300w": round(tell_rate_per_300w, 2)},

@@ -62,3 +62,12 @@ def test_academic_overrides_do_not_count_as_drift() -> None:
         su._extract_bodies(local),
     )
     assert diff["body_changed"] == []
+
+
+def test_cli_checks_headings_by_default_and_bodies_on_flag(tmp_path: Path) -> None:
+    up = tmp_path / "up.md"
+    lo = tmp_path / "lo.md"
+    up.write_text("---\nmetadata:\n  version: \"4.0.0\"\n---\n### 1. Not X but Y\nLong upstream body.\n", encoding="utf-8")
+    lo.write_text("### 1. Not X but Y\nConcise local summary.\n", encoding="utf-8")
+    assert su.main(["--source-file", str(up), "--local-file", str(lo)]) == 0
+    assert su.main(["--source-file", str(up), "--local-file", str(lo), "--check-bodies"]) == 1

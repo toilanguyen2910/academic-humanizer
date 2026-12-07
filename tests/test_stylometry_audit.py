@@ -359,7 +359,7 @@ def test_protected_quotation_dashes_do_not_raise_a_tell() -> None:
     masked = "\n\n".join(sa._mask_for_tells(p) for p in prose.split("\n\n") if p.strip())
     assert sa.scan_ai_tells(masked, lang="en") == []
     # Unmasked, the same sentence does carry the tell.
-    assert sa.scan_ai_tells(quoted, lang="en") != []
+    assert sa.scan_ai_tells(quoted, lang="en", mask_quotes=False) != []
 
 
 def test_repeated_opener_rule_seven_is_detected() -> None:
@@ -651,6 +651,68 @@ def test_baseline_flag_emits_voice_comparison(tmp_path: Path) -> None:
     payload = json.loads(proc.stdout)
     assert "voice_comparison" in payload
     assert "baseline_used" in payload
+
+
+def test_cosine_uses_full_vector_norms() -> None:
+    assert sa._cosine({"the": 0.5, "of": 0.5}, {"the": 0.5, "and": 0.5}) == pytest.approx(0.5)
+
+
+def test_compare_voice_accepts_explicit_fn_probs_without_audit_state() -> None:
+    draft_metrics = {
+        "mean_sentence_len": 15.0,
+        "burstiness_cv": 0.45,
+        "em_dash_per_100w": 0.0,
+        "contractions_per_100w": 0.5,
+        "mean_clause_depth": 1.3,
+    }
+    sample = "The team checked the logs and the latency fell after the patch."
+    res = sa.compare_voice(draft_metrics, sample, {"the": 0.3, "and": 0.1})
+    assert res["function_word_cosine"] > 0.0
+
+
+def test_word_re_keeps_ascii_apostrophes() -> None:
+    words = sa._tokenize_words("We don't ignore Smith's findings in 2024.", "en")
+    assert "don't" in words
+    assert "Smith's" in words
+
+
+def test_single_newline_paragraphs_match_evidence_count() -> None:
+    prose = "\n".join(
+        [
+            "In 2024, Chen measured 14.2 ms median latency across 420 nodes in Hanoi.",
+            "This system demonstrates strong performance and seamless integration overall.",
+            "By 2025, Patel recorded a 19% drop in queue delay across 18 hospitals.",
+        ]
+    )
+    res = sa.audit_text(prose, lang="en")
+    assert res["metrics"]["paragraph_count"] == 3
+    assert len(res["evidence_density"]) == 3
+
+
+def test_numeric_en_dash_ranges_do_not_inflate_em_dash_rate() -> None:
+    prose = "The cohort spanned 2021–2025 (pp. 41–59) across 12 clinics."
+    res = sa.audit_text(prose, lang="en")
+    assert res["metrics"]["em_dash_per_100w"] == 0.0
+
+
+def test_format_markdown_header_includes_esl_axis() -> None:
+    sample = (FIXTURES_DIR / "ai_essay_sample.md").read_text(encoding="utf-8")
+    report = sa.audit_text(sample, lang="en")
+    header = sa._format_markdown(report).splitlines()[0]
+    assert "esl " in header
+
+
+def test_language_override_warns_both_directions() -> None:
+    en_prose = (
+        "This study investigates how latency shifts during batch rollouts across regional nodes."
+    )
+    res = sa.audit_text(en_prose, lang="vi")
+    assert "language_override" in res["warnings"]
+
+
+def test_scan_ai_tells_masks_quotes_by_default() -> None:
+    hits = sa.scan_ai_tells('She wrote "delve into the tapestry" in her diary.', lang="en")
+    assert hits == []
 
 
 

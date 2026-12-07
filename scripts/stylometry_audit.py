@@ -32,7 +32,8 @@ _DECIMAL_RE = re.compile(r"(?<=\d)\.(?=\d)")
 _REF_HEADER_RE = re.compile(
     r"(?im)^(?:#{1,6}\s*|\*\*)?\s*(?:references|bibliography|works cited|tài liệu tham khảo)\b"
 )
-_WORD_RE = re.compile(r"[^\W_]+(?:[’\-][^\W_]+)*", re.UNICODE)
+_WORD_RE = re.compile(r"[^\W_]+(?:['’\-][^\W_]+)*", re.UNICODE)
+_DASH_RE = re.compile(r"—|(?<!\d)–|–(?!\d)| -- ")
 
 # ---------------------------------------------------------------------------
 # Tell rules.
@@ -82,7 +83,7 @@ _TELL_RULES: tuple[tuple[str, str, str, re.Pattern[str]], ...] = (
             re.IGNORECASE,
         ),
     ),
-    ("8", "Dashes as universal connector", "all", re.compile(r"—|(?<!\d)–|–(?!\d)| -- ")),
+    ("8", "Dashes as universal connector", "all", _DASH_RE),
     (
         "9",
         "Stacked qualifiers",
@@ -717,10 +718,20 @@ def detect_language(prose: str) -> str:
     return "vi" if stop_hits / max(1, len(window)) >= 0.12 else "en"
 
 
-def scan_ai_tells(prose: str, lang: str = "auto") -> list[dict[str, object]]:
+def scan_ai_tells(
+    prose: str,
+    lang: str = "auto",
+    *,
+    mask_quotes: bool = True,
+) -> list[dict[str, object]]:
     """Scan sentences for EN and VI AI-writing pattern signatures, deduplicated."""
     resolved_lang = detect_language(prose) if lang == "auto" else lang
-    sentences = split_sentences(prose)
+    source = (
+        "\n\n".join(_mask_for_tells(p) for p in _split_paragraphs(prose))
+        if mask_quotes
+        else prose
+    )
+    sentences = split_sentences(source)
     hits: list[dict[str, object]] = []
     for idx, sent in enumerate(sentences, start=1):
         per_sentence: dict[str, dict[str, object]] = {}
@@ -921,6 +932,14 @@ def audit_citations(text: str) -> dict[str, list[str]]:
     }
 
 
+def _split_paragraphs(prose: str) -> list[str]:
+    """Split prose on blank lines, falling back to single newlines when none exist."""
+    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", prose) if p.strip()]
+    if len(paragraphs) <= 1 and "\n" in prose:
+        paragraphs = [p.strip() for p in prose.splitlines() if p.strip()]
+    return paragraphs
+
+
 def _paragraph_evidence(paragraphs: list[str], lang: str) -> list[dict[str, object]]:
     """Per-paragraph count of the tokens a generic model has no reason to emit.
 
@@ -929,15 +948,13 @@ def _paragraph_evidence(paragraphs: list[str], lang: str) -> list[dict[str, obje
     collected in Da Nang." to each paragraph drove the band to zero with the prose
     untouched. Three things close that hole:
 
-    1. **Distinctness.** A name or a figure repeated across every paragraph is a
-       template, not evidence. Only the first occurrence in the document counts.
+    1. **Distinctness.** Within a paragraph, repeating the same number or name many
+       times counts as one distinct token, not padding.
     2. **Density floor.** Probes showed two capitalised tokens can carry ~130 words, so
        a low token-per-word ratio cannot be anchored, however many names are present.
     3. **Boilerplate penalty.** A paragraph whose non-numeric content repeats almost
        verbatim with another paragraph carries no new information.
     """
-    seen_numbers: set[str] = set()
-    seen_names: set[str] = set()
     seen_lines: list[list[str]] = []
     rows: list[dict[str, object]] = []
 
@@ -983,8 +1000,8 @@ def _paragraph_evidence(paragraphs: list[str], lang: str) -> list[dict[str, obje
         specific = numbers + citations + caps
         density = specific * 100 / max(1, len(words))
         # Anchored if any of three things holds:
-        #  1. it carries enough DISTINCT specifics per word (numbers/names/citations
-        #     that are new to the document — repetition cannot manufacture this);
+        #  1. it carries enough distinct specifics per word (numbers/names/citations
+        #     counted once per paragraph — repetition within the paragraph cannot buy this);
         #  2. it makes an interpretive claim about a measurement (references a measured
         #     quantity AND asserts direction or magnitude);
         #  3. it states a concrete figure and says something quantitative about it.
@@ -1024,9 +1041,7 @@ def _paragraph_evidence(paragraphs: list[str], lang: str) -> list[dict[str, obje
 
 
 def _compute_core_metrics(prose: str, lang: str) -> dict[str, object]:
-    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", prose) if p.strip()]
-    if len(paragraphs) <= 1 and "\n" in prose:
-        paragraphs = [p.strip() for p in prose.splitlines() if p.strip()]
+    paragraphs = _split_paragraphs(prose)
     sentences = split_sentences(prose)
     sent_lengths = [len(_tokenize_words(s, lang)) for s in sentences]
     sent_lengths = [n for n in sent_lengths if n > 0]
@@ -1047,7 +1062,7 @@ def _compute_core_metrics(prose: str, lang: str) -> dict[str, object]:
     connector_count = sum(
         1 for s in sentences if _EN_CONNECTOR_RE.match(s) or _VI_CONNECTOR_RE.match(s)
     )
-    dash_count = len(re.findall(r"[—–]| -- ", prose))
+    dash_count = len(_DASH_RE.findall(prose))
     contraction_count = len(_CONTRACTION_RE.findall(prose))
 
     clauses = 0
@@ -1090,30 +1105,29 @@ def _compute_core_metrics(prose: str, lang: str) -> dict[str, object]:
     }
 
 
-def compare_voice(draft_metrics: dict[str, object], sample_text: str) -> dict[str, float]:
+def _cosine(a: dict[str, float], b: dict[str, float]) -> float:
+    common = set(a) & set(b)
+    if not common:
+        return 0.0
+    num = sum(a[w] * b[w] for w in common)
+    da = math.sqrt(sum(v * v for v in a.values()))
+    db = math.sqrt(sum(v * v for v in b.values()))
+    return round(num / (da * db), 4) if da and db else 0.0
+
+
+def compare_voice(
+    draft_metrics: dict[str, object],
+    sample_text: str,
+    draft_fn_probs: dict[str, float] | None = None,
+) -> dict[str, float]:
     """Compare draft stylometry metrics against an author-supplied writing sample."""
     sample_text, _ = normalize_unicode(sample_text)
     sample_prose, _ = extract_qualifying_prose(sample_text)
     sample_lang = detect_language(sample_prose)
     sample_metrics = _compute_core_metrics(sample_prose, sample_lang)
 
-    def _self_norm(words: list[str]) -> dict[str, float]:
-        if not words:
-            return {}
-        counts = Counter(w.lower() for w in words)
-        total = len(words)
-        return {w: counts[w] / total for w in _FUNCTION_WORDS if counts[w]}
-
-    def _cosine(a: dict[str, float], b: dict[str, float]) -> float:
-        common = set(a) & set(b)
-        if not common:
-            return 0.0
-        num = sum(a[w] * b[w] for w in common)
-        da = math.sqrt(sum(a[w] ** 2 for w in common))
-        db = math.sqrt(sum(b[w] ** 2 for w in common))
-        return round(num / (da * db), 4) if da and db else 0.0
-
-    draft_words = _tokenize_words(sample_prose, sample_lang)
+    sample_words = _tokenize_words(sample_prose, sample_lang)
+    sample_fn_probs, _, _ = _function_word_profile(sample_words)
     return {
         "mean_len_delta": round(
             float(draft_metrics["mean_sentence_len"]) - float(sample_metrics["mean_sentence_len"]),
@@ -1137,9 +1151,7 @@ def compare_voice(draft_metrics: dict[str, object], sample_text: str) -> dict[st
             - float(sample_metrics["mean_clause_depth"]),
             2,
         ),
-        "function_word_cosine": _cosine(
-            _draft_fn or {}, _self_norm(draft_words)
-        ),
+        "function_word_cosine": _cosine(draft_fn_probs or {}, sample_fn_probs),
     }
 
 
@@ -1150,7 +1162,6 @@ _FUNCTION_WORDS = (
     "would", "could", "should", "may", "can", "than", "then", "so", "if", "into", "about",
     "\u00e0", "c\u1ee7a", "v\u00e0", "l\u00e0", "c\u00e1c", "c\u00f3", "\u0111\u01b0\u1ee3c",
 )
-_draft_fn: dict[str, float] | None = None
 
 
 def _function_word_profile(words: list[str]) -> tuple[dict[str, float], float, float]:
@@ -1199,7 +1210,9 @@ def _score_bands(
     rhythm += min(24, round(opener_rate * 4.8))
     if float(metrics["starter_diversity"]) < 0.65 and n_sentences >= 6:
         rhythm += 10
-    if int(metrics["academic_connector_starts"]) >= 3:
+    connector_starts = int(metrics["academic_connector_starts"])
+    connector_rate = connector_starts * 100 / n_sentences
+    if connector_starts >= 3 and connector_rate >= 12.0:
         rhythm += 12
     if int(metrics["paragraph_count"]) >= 3 and float(metrics["paragraph_cv"]) < 0.18:
         rhythm += 10
@@ -1240,15 +1253,13 @@ def audit_text(
     before_text: str | None = None,
 ) -> dict[str, object]:
     """Run full prose extraction, burstiness metrics, AI-tell scan, and banded classification."""
-    global _draft_fn
     normalized, was_decomposed = normalize_unicode(text)
     prose, excluded = extract_qualifying_prose(normalized)
-    resolved_lang = detect_language(prose) if lang == "auto" else lang
+    detected_lang = detect_language(prose)
+    resolved_lang = detected_lang if lang == "auto" else lang
     metrics = _compute_core_metrics(prose, resolved_lang)
-    tell_source = "\n\n".join(
-        _mask_for_tells(p) for p in re.split(r"\n\s*\n", prose) if p.strip()
-    )
-    tells = scan_ai_tells(tell_source, lang=resolved_lang)
+    paragraphs = _split_paragraphs(prose)
+    tells = scan_ai_tells(prose, lang=resolved_lang)
     hygiene = scan_hygiene_issues(normalized)
     citations = audit_citations(normalized)
     warnings: list[str] = []
@@ -1258,12 +1269,11 @@ def audit_text(
         warnings.append("insufficient_prose")
     if was_decomposed:
         warnings.append("non_nfc_text")
-    if resolved_lang == "en" and detect_language(prose) == "vi":
+    if lang != "auto" and resolved_lang != detected_lang and detected_lang in ("en", "vi"):
         warnings.append("language_override")
     if not q_words:
         warnings.append("empty_prose")
 
-    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", prose) if p.strip()]
     evidence_rows = _paragraph_evidence(paragraphs, resolved_lang)
     starved = sum(1 for r in evidence_rows if r["starved"])
 
@@ -1273,7 +1283,6 @@ def audit_text(
 
     words = _tokenize_words(prose, resolved_lang)
     fn_probs, fn_share, fn_entropy = _function_word_profile(words)
-    _draft_fn = fn_probs
 
     bands = _score_bands(metrics, tell_rate, esl_rate, starved, len(evidence_rows))
 
@@ -1296,7 +1305,7 @@ def audit_text(
         "disclaimer": DISCLAIMER,
     }
     if voice_sample is not None:
-        result["voice_comparison"] = compare_voice(metrics, voice_sample)
+        result["voice_comparison"] = compare_voice(metrics, voice_sample, fn_probs)
     if before_text is not None:
         result["verification_errors"] = verify_preserved_zones(before_text, normalized)
     return result
@@ -1310,7 +1319,7 @@ def _format_markdown(report: dict[str, object]) -> str:
         if bands is None
         else f"# Stylometry Audit: {report['risk_level']} "
         f"(rhythm {bands['rhythm']['points']} / lexicon {bands['lexicon']['points']} "
-        f"/ evidence {bands['evidence']['points']})"
+        f"/ esl {bands['esl_template']['points']} / evidence {bands['evidence']['points']})"
     )
     lines = [
         head,

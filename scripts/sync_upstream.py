@@ -110,6 +110,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--local-file", type=Path, default=ROOT / "references" / "humanizer-patterns.md"
     )
+    parser.add_argument(
+        "--check-bodies",
+        action="store_true",
+        help="Also compare normalised rule bodies verbatim (off by default because local patterns are concise summaries).",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -124,13 +129,14 @@ def main(argv: list[str] | None = None) -> int:
     diff = diff_patterns(
         upstream_patterns,
         local_patterns,
-        _extract_bodies(upstream_md),
-        _extract_bodies(local_md),
+        _extract_bodies(upstream_md) if args.check_bodies else None,
+        _extract_bodies(local_md) if args.check_bodies else None,
     )
 
     if not any(diff.values()):
         ver_label = f"v{version}" if version else "upstream"
-        print(f"In sync with {ver_label} ({len(local_patterns)} patterns, headings and bodies)")
+        scope = "headings and bodies" if args.check_bodies else "headings"
+        print(f"In sync with {ver_label} ({len(local_patterns)} patterns, {scope})")
         return 0
 
     print(f"Upstream pattern drift detected (upstream v{version or 'unknown'}):")

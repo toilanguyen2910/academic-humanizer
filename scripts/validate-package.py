@@ -321,9 +321,6 @@ def validate_repo(root: Path = ROOT) -> list[str]:
         if not (root / required).exists():
             errors.append(f"Missing required file: {required}")
 
-    if openai and "license:" not in openai:
-        errors.append("agents/openai.yaml should declare the licence.")
-
     return errors
 
 

@@ -5,7 +5,7 @@ description: |
   Use when writing, rewriting, or auditing academic essays, literature reviews, IMRaD research papers, or Vietnamese reports (tiểu luận, NCKH) for author-specific, evidence-dense prose and stylometric audit.
 license: MIT
 metadata:
-  version: "3.0.0"
+  version: "3.1.0"
 ---
 
 # Academic Humanizer
@@ -47,7 +47,7 @@ Collect or infer before drafting:
 
 ### Stage 1 — Second-Language Template Check (run FIRST)
 
-Before touching style, measure how much of the draft is built from second-language academic templates (*"It is widely believed that…"*, *"Plays an important role"*, *"Trong bối cảnh hiện nay"*, *"Đóng vai trò then chốt"*).
+Before touching style, measure how much of the draft is built from second-language academic templates in both English (`_ESL_TEMPLATES_EN`: *"It is widely believed that…"*, *"Plays an important role"*) and Vietnamese (`_ESL_TEMPLATES_VI`: *"Trong bối cảnh hiện nay"*, *"Đóng vai trò then chốt"*).
 
 This runs first because **template density is a larger risk channel than any individual flagged sentence**, and because it is the one failure mode where "clean it up" makes things worse. Replace a template with the specific mechanism, figure, or citation it was standing in for — never with a more elaborate template.
 
@@ -96,14 +96,15 @@ Pass `--voice-sample <sample_path>` whenever an author writing sample exists, an
 
 Inspect the JSON/Markdown output and loop until clean:
 1. Read the four bands — `rhythm`, `lexicon`, `esl_template`, `evidence`. Overall level is the **worst** axis, so fix the worst band first rather than polishing a clean one.
-2. Fix any `hygiene_issues`, resolve `citation_issues` (missing or uncited references), and resolve every `verification_errors` item (`lost`/`added` numbers, URLs, code, YAML).
-3. Rewrite **only** the flagged spans by combining, splitting, or re-anchoring clauses around concrete facts — do not distort domain terms or synonym-spin healthy sentences.
-4. For research reports and full papers, run the **Claim-Evidence Map** and **5-Dimension Self-Review Gate** (`references/academic-formats.md`) before finishing.
-5. Re-run `python scripts/stylometry_audit.py <draft_path>` until `ai_tells`, `uniform_runs`, `repeated_openers`, `verification_errors`, and `citation_issues` are clear and no band is HIGH. If `insufficient_prose` appears, the document is below 300 words and is not being scored — say so rather than reporting a band.
+2. **Paragraph-Level Triage:** Inspect `paragraph_risks` and `flagged_word_pct` (share of qualifying words inside `HIGH`-risk paragraphs). Prioritize fixing the longest `HIGH`-risk paragraphs first — adding real figures/sources from author notes, breaking formulaic openings/closings, and varying sentence rhythm — until `flagged_word_pct <= 15%` (ideally `0%`) and no band is `HIGH`. For the strongest protection against both AI detectors and Similarity, prefer **Human-First drafting** (author writes rough notes or a first draft, AI critiques and edits surgically).
+3. Fix any `hygiene_issues`, resolve `citation_issues` (missing or uncited references), and resolve every `verification_errors` item (`lost`/`added` numbers, URLs, code, YAML).
+4. Rewrite **only** the flagged spans by combining, splitting, or re-anchoring clauses around concrete facts — do not distort domain terms or synonym-spin healthy sentences.
+5. For research reports and full papers, run the **Claim-Evidence Map** and **5-Dimension Self-Review Gate** (`references/academic-formats.md`) before finishing.
+6. Re-run `python scripts/stylometry_audit.py <draft_path>` until `ai_tells`, `uniform_runs`, `repeated_openers`, `verification_errors`, and `citation_issues` are clear, `flagged_word_pct <= 15%`, and no band is HIGH. If `insufficient_prose` appears, the document is below 300 words and is not being scored — say so rather than reporting a band.
 
 ## What to Return
 
-- **File mode:** Write the final revised prose back to the file (keeping YAML, code, tables, and references intact), then report the before/after audit summary (`qualifying_words`, `burstiness_cv`, bands, `ai_tells` fixed, `evidence_density`) and list any `[CITE NEEDED]` gaps.
+- **File mode:** Write the final revised prose back to the file (keeping YAML, code, tables, and references intact), then report the before/after audit summary (`qualifying_words`, `burstiness_cv`, bands, `flagged_word_pct`, `ai_tells` fixed, `evidence_density`) and list any `[CITE NEEDED]` gaps.
 - **Pasted/Draft mode:** Deliver the finished essay/report directly without chatbot wrappers (`§22`), followed by a brief verification summary.
 
 ## Honest Reporting

@@ -1,7 +1,7 @@
 {
   "name": "academic-humanizer",
   "private": true,
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Draft and humanize academic essays and research reports so the prose could only have been written by this author about this material, while preserving citations, formal register, and author voice.",
   "license": "MIT",
   "repository": "github:toilanguyen2910/academic-humanizer",

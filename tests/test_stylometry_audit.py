@@ -715,5 +715,50 @@ def test_scan_ai_tells_masks_quotes_by_default() -> None:
     assert hits == []
 
 
+def test_vi_esl_templates_flag_ai_report_and_spare_human_sample() -> None:
+    ai_vi = (FIXTURES_DIR / "vi_report_sample.md").read_text(encoding="utf-8")
+    human_vi = (FIXTURES_DIR / "vi_human_sample.md").read_text(encoding="utf-8")
+    ai_res = sa.audit_text(ai_vi, lang="vi")
+    human_res = sa.audit_text(human_vi, lang="vi")
+    assert ai_res["esl_templates"]["count"] >= 3
+    assert ai_res["metrics"]["esl_template_per_300w"] > 0
+    assert human_res["esl_templates"]["count"] == 0
+
+
+def test_paragraph_risks_and_flagged_word_pct() -> None:
+    ai_vi = (FIXTURES_DIR / "vi_report_sample.md").read_text(encoding="utf-8")
+    human_vi = (FIXTURES_DIR / "vi_human_sample.md").read_text(encoding="utf-8")
+    ai_en = (FIXTURES_DIR / "ai_essay_sample.md").read_text(encoding="utf-8")
+    human_en = (FIXTURES_DIR / "human_essay_sample.md").read_text(encoding="utf-8")
+
+    ai_vi_res = sa.audit_text(ai_vi, lang="vi")
+    human_vi_res = sa.audit_text(human_vi, lang="vi")
+    ai_en_res = sa.audit_text(ai_en, lang="en")
+    human_en_res = sa.audit_text(human_en, lang="en")
+
+    assert ai_vi_res["flagged_word_pct"] > 20.0
+    assert any(r["level"] == "HIGH" for r in ai_vi_res["paragraph_risks"])
+    assert human_vi_res["flagged_word_pct"] <= 15.0
+    assert ai_en_res["flagged_word_pct"] > 20.0
+    assert human_en_res["flagged_word_pct"] <= 15.0
+
+    md = sa._format_markdown(ai_vi_res)
+    assert "Paragraph Risk Map" in md
+    assert "Estimated high-risk prose share:" in md
+
+
+def test_vi_function_word_cosine_and_clause_depth() -> None:
+    vi_human = (FIXTURES_DIR / "vi_human_sample.md").read_text(encoding="utf-8")
+    vi_ai = (FIXTURES_DIR / "vi_report_sample.md").read_text(encoding="utf-8")
+
+    self_cmp = sa.audit_text(vi_human, lang="vi", voice_sample=vi_human)
+    cross_cmp = sa.audit_text(vi_ai, lang="vi", voice_sample=vi_human)
+
+    assert self_cmp["metrics"]["mean_clause_depth"] > 1.0
+    assert self_cmp["voice_comparison"]["function_word_cosine"] == pytest.approx(1.0)
+    assert 0.0 < cross_cmp["voice_comparison"]["function_word_cosine"] < 1.0
+
+
+
 
 

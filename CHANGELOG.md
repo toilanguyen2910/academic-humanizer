@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.1.0
+
+Paragraph-level triage and fuller Vietnamese stylometric coverage.
+
+- **Vietnamese template detection (`_ESL_TEMPLATES_VI`):** `stylometry_audit.py` now checks Vietnamese academic boilerplate templates (e.g., *"trong bối cảnh hiện nay"*, *"đóng vai trò then chốt"*) when `resolved_lang == "vi"`, matching English `_ESL_TEMPLATES_EN`.
+- **Paragraph Risk Map & `flagged_word_pct`:** Added `_paragraph_risks()` scoring each paragraph (`HIGH` / `MODERATE` / `LOW`) on evidence starvation, template density, AI tells, and local burstiness CV, plus `flagged_word_pct` (share of qualifying words in `HIGH`-risk paragraphs) with a `<= 15%` local triage buffer in Markdown and JSON output.
+- **Vietnamese stylometry coverage:** Expanded `_FUNCTION_WORDS` with ~30 common Vietnamese function words for `--voice-sample` / `--baseline` cosine accuracy, and added Vietnamese subordinating conjunctions to `mean_clause_depth`.
+- **Docs & workflow:** Updated `SKILL.md` (Stage 1 EN/VI templates, Stage 5 Paragraph-Level Triage and Human-First drafting guidance) and `references/turnitin-calibration.md` (local `<= 15%` buffer, Vietnamese Turnitin Similarity vs. multilingual detectors, and AI-paraphrasing warning).
+
 ## 3.0.0
 
 A rebuild around what the detector actually measures, plus the debt that let

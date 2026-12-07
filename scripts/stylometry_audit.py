@@ -377,6 +377,26 @@ _ESL_TEMPLATES_EN = re.compile(
     r"in the field of|from the perspective of)\b",
     re.IGNORECASE,
 )
+_ESL_TEMPLATES_VI = re.compile(
+    r"\b(?:trong bối cảnh (?:hiện nay|toàn cầu hóa|cách mạng công nghiệp|phát triển)|"
+    r"(?:đóng|giữ) vai trò (?:vô cùng )?(?:quan trọng|then chốt|thiết yếu|không thể thiếu)|"
+    r"không thể phủ nhận rằng|"
+    r"mở ra nhiều cơ hội (?:cũng như|và) thách thức|"
+    r"mang lại nhiều (?:lợi ích|giá trị) thiết thực|"
+    r"góp phần (?:quan trọng )?(?:vào việc )?nâng cao|"
+    r"một trong những (?:yếu tố|vấn đề|giải pháp) (?:quan trọng|then chốt|hàng đầu)|"
+    r"(?:từ những phân tích trên|qua đó)[,\s]+(?:có thể thấy|cho thấy)|"
+    r"(?:nhìn chung|tóm lại|tổng kết lại)[,\s]+(?:có thể khẳng định|việc|chúng ta))\b",
+    re.IGNORECASE,
+)
+_CLAUSE_SUBORDINATORS_EN = re.compile(
+    r"\b(?:that|which|because|although|whereas|while|if|unless|when|since)\b",
+    re.IGNORECASE,
+)
+_CLAUSE_SUBORDINATORS_VI = re.compile(
+    r"\b(?:bởi vì|vì|mặc dù|dù|tuy nhiên|trong khi|nếu|trừ khi|khiến|nên|do đó|mà)\b",
+    re.IGNORECASE,
+)
 
 # Reasoning-contingent connectives: a sentence that exists because of the argument rather
 # than because a rhetorical slot needed filling.
@@ -406,6 +426,7 @@ _QUANT_CLAIM_RE = re.compile(
     r"double|doubled|triple|half|third|quarter|quarter of|majority|minority|"
     r"concentrated|concentrates|persisted|held|survived|held constant|controlled|"
     r"tăng|giảm|cao hơn|thấp hơn|nhiều hơn|ít hơn|lớn hơn|nhỏ hơn|gấp đôi|gấp ba|"
+    r"cao nhất|thấp nhất|lớn nhất|nhỏ nhất|"
     r"một nửa|một phần ba|phần tư|chiếm|tập trung|không đổi|giữ nguyên|kiểm soát|"
     r"kéo lên|làm tăng|làm giảm)\b",
     re.IGNORECASE,
@@ -1065,15 +1086,11 @@ def _compute_core_metrics(prose: str, lang: str) -> dict[str, object]:
     dash_count = len(_DASH_RE.findall(prose))
     contraction_count = len(_CONTRACTION_RE.findall(prose))
 
+    clause_rx = _CLAUSE_SUBORDINATORS_VI if lang == "vi" else _CLAUSE_SUBORDINATORS_EN
     clauses = 0
     clause_sentences = 0
     for s in sentences:
-        n = 1 + len(re.findall(
-            r"\b(?:that|which|because|although|whereas|while|if|unless|when|since)\b",
-            s,
-            re.IGNORECASE,
-        ))
-        clauses += n
+        clauses += 1 + len(clause_rx.findall(s))
         clause_sentences += 1
     mean_clause_depth = round(clauses / clause_sentences, 2) if clause_sentences else 0.0
 
@@ -1160,7 +1177,11 @@ _FUNCTION_WORDS = (
     "be", "on", "by", "not", "this", "are", "or", "from", "at", "which", "but", "have",
     "an", "they", "you", "were", "there", "their", "been", "has", "more", "when", "will",
     "would", "could", "should", "may", "can", "than", "then", "so", "if", "into", "about",
-    "\u00e0", "c\u1ee7a", "v\u00e0", "l\u00e0", "c\u00e1c", "c\u00f3", "\u0111\u01b0\u1ee3c",
+    "à", "của", "và", "là", "các", "có", "được",
+    "trong", "cho", "với", "này", "những", "một", "không", "để", "khi", "từ", "đến",
+    "theo", "như", "đã", "sẽ", "bị", "về", "tại", "trên", "cũng", "nhưng", "hoặc",
+    "nếu", "thì", "rằng", "do", "sau", "trước", "giữa", "qua", "còn", "rất", "nhiều",
+    "hơn", "vào", "ra",
 )
 
 
@@ -1246,6 +1267,58 @@ def _score_bands(
     }
 
 
+def _paragraph_risks(
+    paragraphs: list[str],
+    evidence_rows: list[dict[str, object]],
+    resolved_lang: str,
+) -> list[dict[str, object]]:
+    """Score each paragraph (0-100) for local AI-risk triage."""
+    esl_rx = _ESL_TEMPLATES_VI if resolved_lang == "vi" else _ESL_TEMPLATES_EN
+    risks: list[dict[str, object]] = []
+    for ev in evidence_rows:
+        idx = int(ev["paragraph"])
+        para = paragraphs[idx - 1]
+        words = int(ev["words"])
+        starved = bool(ev["starved"])
+        tells = len(scan_ai_tells(para, lang=resolved_lang))
+        templates = len(esl_rx.findall(para))
+        sent_lengths = [
+            n for s in split_sentences(para) if (n := len(_tokenize_words(s, resolved_lang))) > 0
+        ]
+        sent_count = len(sent_lengths)
+        if sent_count >= 2:
+            mean_l = statistics.mean(sent_lengths)
+            sent_cv = round(statistics.pstdev(sent_lengths) / mean_l, 3) if mean_l > 0 else 0.0
+        else:
+            sent_cv = 0.0
+
+        points = 0
+        if starved and words >= 45:
+            points += 35
+        if templates >= 1:
+            points += 20 * min(2, templates)
+        if tells >= 1:
+            points += 15 * min(2, tells)
+        if sent_count >= 3 and sent_cv < 0.30:
+            points += 20
+        points = min(100, points)
+        level = "HIGH" if points >= 45 else ("MODERATE" if points >= 20 else "LOW")
+        risks.append(
+            {
+                "paragraph": idx,
+                "words": words,
+                "points": points,
+                "level": level,
+                "tells": tells,
+                "templates": templates,
+                "sent_count": sent_count,
+                "sent_cv": sent_cv,
+                "starved": starved,
+            }
+        )
+    return risks
+
+
 def audit_text(
     text: str,
     lang: str = "auto",
@@ -1276,9 +1349,17 @@ def audit_text(
 
     evidence_rows = _paragraph_evidence(paragraphs, resolved_lang)
     starved = sum(1 for r in evidence_rows if r["starved"])
+    paragraph_risks = _paragraph_risks(paragraphs, evidence_rows, resolved_lang)
+    flagged_word_pct = round(
+        sum(int(r["words"]) for r in paragraph_risks if r["level"] == "HIGH")
+        * 100
+        / max(1, q_words),
+        1,
+    )
 
     tell_rate = len(tells) * 300 / max(1, q_words)
-    esl_hits = len(_ESL_TEMPLATES_EN.findall(prose))
+    esl_rx = _ESL_TEMPLATES_VI if resolved_lang == "vi" else _ESL_TEMPLATES_EN
+    esl_hits = len(esl_rx.findall(prose))
     esl_rate = esl_hits * 300 / max(1, q_words)
 
     words = _tokenize_words(prose, resolved_lang)
@@ -1299,6 +1380,8 @@ def audit_text(
         "ai_tells": tells,
         "esl_templates": {"count": esl_hits, "per_300w": round(esl_rate, 2)},
         "evidence_density": evidence_rows,
+        "paragraph_risks": paragraph_risks,
+        "flagged_word_pct": flagged_word_pct,
         "manual_review_patterns": list(MANUAL_REVIEW_IDS),
         "hygiene_issues": hygiene,
         "citation_issues": citations,
@@ -1331,6 +1414,7 @@ def _format_markdown(report: dict[str, object]) -> str:
         f"- Starter diversity: **{m['starter_diversity']}** | Academic connector starts: **{m['academic_connector_starts']}** | MTLD: **{m['mtld_lexical_diversity']}** | Zipf slope: **{m['zipf_slope']}**",
         f"- Mean clause depth: **{m['mean_clause_depth']}** | Nominalisation/100w: **{m['nominalisation_per_100w']}** | Punct entropy: **{m['punct_entropy_bits']} bits**",
         f"- AI tells: **{len(report['ai_tells'])}** ({m.get('esl_template_per_300w', 0)} ESL-template/300w; {len(report['esl_templates']) and report['esl_templates']['count']} templates)",
+        f"- Estimated high-risk prose share: **{report.get('flagged_word_pct', 0.0)}%** (local triage target <= 15% for <20% buffer; proxy only, not a Turnitin score)",
     ]
     if report["warnings"]:
         lines.append(f"- Warnings: `{', '.join(report['warnings'])}`")
@@ -1343,6 +1427,19 @@ def _format_markdown(report: dict[str, object]) -> str:
             band = report["bands"][key]
             detail = {k: v for k, v in band.items() if k not in {"points", "level"}}
             lines.append(f"- **{key.upper()}**: {band['level']} ({band['points']}/100) {detail or ''}".rstrip())
+    if report.get("paragraph_risks"):
+        flagged_paras = sorted(
+            (r for r in report["paragraph_risks"] if r["level"] != "LOW"),
+            key=lambda r: (-int(r["points"]), -int(r["words"])),
+        )
+        if flagged_paras:
+            lines.append("")
+            lines.append(f"## Paragraph Risk Map ({len(flagged_paras)} flagged)")
+            for r in flagged_paras:
+                lines.append(
+                    f"- Paragraph {r['paragraph']} ({r['words']}w) — **{r['level']}** ({r['points']}/100): "
+                    f"tells={r['tells']}, templates={r['templates']}, sent_cv={r['sent_cv']}, starved={r['starved']}"
+                )
     if report["ai_tells"]:
         lines.append("")
         lines.append(f"## Flagged AI Tells ({len(report['ai_tells'])})")

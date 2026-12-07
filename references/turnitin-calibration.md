@@ -108,6 +108,14 @@ length-normalised and each stating its own evidence. Overall level is the **wors
 passage can be rhythmically human and still be evidence-starved — and evidence starvation is the
 failure mode that survives paraphrase.
 
+## Paragraph-Level Triage (`<= 15%` local buffer) & Vietnamese Submissions
+
+Because detectors evaluate prose at the paragraph/sentence atom before aggregating to a document share, `stylometry_audit.py` scores each paragraph individually (`paragraph_risks`) and reports **`flagged_word_pct`**: the percentage of qualifying words inside `HIGH`-risk paragraphs (paragraphs combining evidence starvation, EN/VI boilerplate templates, AI tells, or flat sentence rhythm).
+
+- **Why `<= 15%` (ideally `0%`):** Keeping `flagged_word_pct <= 15%` provides a local triage buffer below Turnitin's `< 20%` (`*%`) masking boundary without chasing a display-layer percentage. It is a **local diagnostic proxy only**, not a Turnitin score. Fix the longest `HIGH`-risk paragraphs first so every edit yields maximum risk reduction per rewrite.
+- **English vs. Vietnamese submissions:** Turnitin's AI indicator is officially released for **English** **[DOC]**; Vietnamese submissions primarily receive **Turnitin Similarity** reports. However, Vietnamese universities and instructors frequently combine Turnitin Similarity with multilingual AI detectors (e.g., Copyleaks, GPTZero, ZeroGPT) or manual stylistic review, and students may also submit English/bilingual drafts. Fixing `HIGH`-risk paragraphs by grounding them in real figures, primary citations, and author-written rough drafts reduces both multilingual AI-style signals and textbook-definition Similarity overlap.
+- **Do not use synonym-spinners or AI paraphrasers:** Running a draft through paraphrasing tools (QuillBot, spinbots, or recursive LLM rewrites) distorts domain terminology and leaves unnatural token-substitution entropy — the exact signal Turnitin's AI-paraphrasing classifier (2024+) is trained to flag **[DOC]**. Surgical, evidence-anchored edits on `HIGH`-risk paragraphs are safer and produce better prose.
+
 ## Hard Limits
 
 1. **No local proxy equals the vendor score.** Different reference model, different feature set,

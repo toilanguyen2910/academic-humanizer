@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import ast
+import importlib.util
 import json
 import re
 import sys
@@ -233,6 +234,42 @@ def _check_range_strings(root: Path, errors: list[str]) -> None:
                 )
 
 
+def _check_architecture_diagram(root: Path, errors: list[str]) -> None:
+    """docs/architecture.svg must be derivable from docs/architecture.html.
+
+    The two files carry the same diagram. Maintaining both by hand let the SVG drift
+    two major versions behind, so the SVG is generated and checked here instead.
+    """
+    html_path = root / "docs" / "architecture.html"
+    svg_path = root / "docs" / "architecture.svg"
+    if not html_path.exists() or not svg_path.exists():
+        errors.append("docs/architecture.html and docs/architecture.svg must both exist.")
+        return
+
+    try:
+        spec = importlib.util.spec_from_file_location(
+            "build_architecture_diagram",
+            root / "scripts" / "build-architecture-diagram.py",
+        )
+        if spec is None or spec.loader is None:
+            errors.append("Cannot load scripts/build-architecture-diagram.py.")
+            return
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    except Exception as exc:  # noqa: BLE001 - report any load failure as a validation error
+        errors.append(f"Cannot load the diagram builder: {exc}")
+        return
+
+    expected = module.build_svg(html_path.read_text(encoding="utf-8"))
+    actual = svg_path.read_text(encoding="utf-8")
+    collapse = lambda s: re.sub(r"\s+", " ", s).strip()  # noqa: E731
+    if collapse(expected) != collapse(actual):
+        errors.append(
+            "docs/architecture.svg is stale relative to docs/architecture.html — "
+            "run python scripts/build-architecture-diagram.py"
+        )
+
+
 def validate_repo(root: Path = ROOT) -> list[str]:
     """Return a list of validation errors for the skill repository."""
     errors: list[str] = []
@@ -306,6 +343,7 @@ def validate_repo(root: Path = ROOT) -> list[str]:
     _check_range_strings(root, errors)
     _check_openai_manifest(root, skill_desc, errors)
     _check_stdlib_only(root, errors)
+    _check_architecture_diagram(root, errors)
     _check_cli_flag_drift(
         root,
         {"SKILL.md": skill, "README.md": readme},

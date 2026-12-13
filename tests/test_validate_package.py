@@ -33,6 +33,7 @@ def _clone_minimal_repo(dest: Path) -> Path:
         "references",
         "scripts",
         "skills",
+        "docs",
         ".claude-plugin",
         ".cursor-plugin",
         "agents",
@@ -106,6 +107,28 @@ def test_third_party_import_outside_allowlist_fails(tmp_path: Path) -> None:
     stray.write_text("import requests\n", encoding="utf-8")
     errors = vp.validate_repo(repo)
     assert any("requests" in err for err in errors)
+
+
+def test_stale_architecture_svg_fails(tmp_path: Path) -> None:
+    """The generated SVG must match the HTML it is derived from.
+
+    The two files drifted two major versions apart when maintained by hand, so the
+    validator now recomputes the SVG and fails when it is stale.
+    """
+    repo = _clone_minimal_repo(tmp_path / "repo")
+    svg_path = repo / "docs" / "architecture.svg"
+    svg_path.write_text(
+        svg_path.read_text(encoding="utf-8").replace("v3.1.1", "v9.9.9"),
+        encoding="utf-8",
+    )
+    errors = vp.validate_repo(repo)
+    assert any("architecture.svg is stale" in err for err in errors)
+
+
+def test_in_sync_architecture_svg_passes(tmp_path: Path) -> None:
+    repo = _clone_minimal_repo(tmp_path / "repo")
+    errors = vp.validate_repo(repo)
+    assert not any("architecture" in err.lower() for err in errors)
 
 
 def test_undocumented_cli_flag_fails(tmp_path: Path) -> None:

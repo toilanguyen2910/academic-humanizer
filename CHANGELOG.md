@@ -1,5 +1,34 @@
 # Changelog
 
+## 3.1.1
+
+Correctness pass on the audit engine, plus an architecture diagram that matches the
+shipped pipeline.
+
+- **Word style awareness when reading `.docx`:** `read_document_text` now inspects each
+  paragraph's `w:pStyle`. Table-of-contents paragraphs (`toc*`) are skipped, so a contents
+  line such as *"Tài liệu tham khảo .... 27"* no longer truncates the body at the wrong
+  place, and `Heading`/`Title` paragraphs are emitted as Markdown headings so they are
+  excluded from prose exactly as they are for `.md` input.
+- **References header detection:** anchored to a whole line and tolerant of a trailing
+  parenthetical or contents page number. When several candidates match, the **last** one is
+  used, so an early mention of the heading cannot slice the document in half.
+- **Vietnamese nominalisation is no longer scored:** the English `-tion/-ment/-ness`
+  suffix rate was being computed against Vietnamese prose and reported a meaningless
+  number. It is `None` for `vi` and renders as `N/A`.
+- **Rule 8 (dashes) is Vietnamese-safe:** en-dashes inside compound names are not flagged;
+  em-dashes and spaced hyphens still are.
+- **`_compute_mtld`** no longer clamps a fractional factor sum below 1.0.
+- **Protected Zones respected by paragraph triage:** ESL templates are counted on masked
+  prose, so a quoted phrase is not also counted as the author's own template, and a
+  paragraph that is both a template hit and a tell is not double-counted.
+- **Architecture diagram rewritten for the shipped pipeline:** six stages (not four),
+  `§V1–§V16`, the four audit bands with an explicit *no aggregate score* label, and the
+  rewrite loop labelled as *never normalise*. `docs/architecture.svg` is now generated from
+  `docs/architecture.html` by `scripts/build-architecture-diagram.py`, and
+  `validate-package.py` fails if the two drift apart.
+- Six new tests (79 total).
+
 ## 3.1.0
 
 Paragraph-level triage and fuller Vietnamese stylometric coverage.

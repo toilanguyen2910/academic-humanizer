@@ -10,7 +10,8 @@ Maintainer guide for `academic-humanizer`. Keep the skill portable across Antigr
 - `references/turnitin-calibration.md`: Turnitin AI detection behaviour, the non-native-writer constraint, and stylometry proxy targets.
 - `scripts/stylometry_audit.py`: Stdlib-only `.md`/`.txt`/`.docx` audit CLI. Emits **four independent bands** (`rhythm`, `lexicon`, `esl_template`, `evidence`) plus per-paragraph evidence density. There is deliberately no single 0–100 score: it saturated and hid improvements.
 - `scripts/sync_upstream.py`: Checks pattern parity against `blader/humanizer`.
-- `scripts/validate-package.py`: Validates manifests, versions, descriptions, word budget, links, docs↔code pattern parity, VI range strings, stdlib-only imports, documented CLI flags, and `agents/openai.yaml`.
+- `scripts/validate-package.py`: Validates manifests, versions, descriptions, word budget, links, docs↔code pattern parity, VI range strings, stdlib-only imports, documented CLI flags, `agents/openai.yaml`, and architecture-diagram freshness.
+- `scripts/build-architecture-diagram.py`: Generates `docs/architecture.svg` from `docs/architecture.html`. Edit the HTML, then run it; `--check` reports staleness. `validate-package.py` fails if the two drift apart.
 - `.claude-plugin/`, `.cursor-plugin/`, `package.json`, `agents/openai.yaml`: Multi-agent distribution manifests.
 - `.github/workflows/ci.yml`, `pyproject.toml`: Continuous integration and the declared Python/dependency contract.
 

@@ -762,3 +762,67 @@ def test_vi_function_word_cosine_and_clause_depth() -> None:
 
 
 
+
+
+def test_mtld_does_not_clamp_fractional_factors_below_one() -> None:
+    # 120 tokens with high lexical diversity (TTR ~ 0.85 -> 0 < factors < 1.0)
+    words = [f"word{i}" for i in range(102)] + [f"word{i}" for i in range(18)]
+    mtld = sa._compute_mtld(words)
+    assert mtld is not None
+    assert mtld > len(words)
+
+
+def test_vi_nominalisation_is_none_and_renders_na() -> None:
+    prose = (
+        "Nghiên cứu khảo sát 48 hành khách tại Nhà ga Quốc nội Tân Sơn Nhất năm 2026. "
+        "Thời gian chờ trung bình đạt 18,1 phút, vượt ngưỡng 20 phút ở 39,6% lượt đo. "
+    ) * 15
+    report = sa.audit_text(prose, lang="vi")
+    assert report["metrics"]["nominalisation_per_100w"] is None
+    md = sa._format_markdown(report)
+    assert "Nominalisation/100w: **N/A**" in md
+
+
+def test_vi_en_dash_in_compound_names_not_flagged_but_em_dash_is() -> None:
+    vi_en_dash = "Nghiên cứu thực hiện tại Nhà ga Quốc nội – CHKQT Tân Sơn Nhất và phân tích biến – tổng."
+    vi_em_dash = "Kết quả này — dù chỉ trên mẫu nhỏ — vẫn cho thấy sự khác biệt rõ rệt."
+    assert not any(t["pattern_id"] == "8" for t in sa.scan_ai_tells(vi_en_dash, lang="vi"))
+    assert any(t["pattern_id"] == "8" for t in sa.scan_ai_tells(vi_em_dash, lang="vi"))
+
+
+def test_toc_references_line_does_not_truncate_body_prose() -> None:
+    doc = (
+        "MỤC LỤC\n"
+        "CHƯƠNG 1. MỞ ĐẦU........9\n"
+        "TÀI LIỆU THAM KHẢO (Trình bày theo chuẩn Harvard)........30\n\n"
+        "CHƯƠNG 1. MỞ ĐẦU\n"
+        "Nghiên cứu đo thời gian chờ tại 14 quầy check-in với mẫu 48 hành khách năm 2026.\n\n"
+        "TÀI LIỆU THAM KHẢO\n"
+        "IATA 2022, Airport Development Reference Manual.\n"
+    )
+    prose, _ = sa.extract_qualifying_prose(doc)
+    assert "14 quầy check-in" in prose
+    assert "Airport Development Reference Manual" not in prose
+
+
+def test_esl_templates_respect_quoted_protected_zone() -> None:
+    text = (
+        'Báo cáo trích nguyên văn nhận định cũ: "Trong bối cảnh hiện nay, công nghệ đóng vai trò then chốt." '
+        "Tuy nhiên, số liệu đo tại 14 quầy ngày 12/11/2026 cho thấy thời gian chờ giảm 6,2 phút."
+    )
+    report = sa.audit_text(text, lang="vi")
+    assert report["esl_templates"]["count"] == 0
+    assert report["paragraph_risks"][0]["templates"] == 0
+
+
+def test_vi_paragraph_risk_does_not_double_count_tell_and_template() -> None:
+    para = (
+        "Trong bối cảnh hiện nay, nhóm khảo sát 48 hành khách tại Tân Sơn Nhất năm 2026 "
+        "để đo thời gian chờ trung bình 18,1 phút tại 14 quầy mở trong giờ cao điểm sáng "
+        "và đối chiếu trực tiếp với ngưỡng 20 phút của IATA."
+    )
+    ev = sa._paragraph_evidence([para], "vi")
+    risks = sa._paragraph_risks([para], ev, "vi")
+    # 1 template (+20), not double-counted as tell (+15) -> 20 pts (MODERATE), not 35
+    assert risks[0]["templates"] == 1
+    assert risks[0]["points"] == 20

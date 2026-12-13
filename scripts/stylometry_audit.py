@@ -30,10 +30,12 @@ _ABBREV_RE = re.compile(
 )
 _DECIMAL_RE = re.compile(r"(?<=\d)\.(?=\d)")
 _REF_HEADER_RE = re.compile(
-    r"(?im)^(?:#{1,6}\s*|\*\*)?\s*(?:references|bibliography|works cited|tài liệu tham khảo)\b"
+    r"(?im)^(?:#{1,6}\s*|\*\*)?\s*(?:references|bibliography|works cited|tài liệu tham khảo)"
+    r"(?:\s*\([^)\n]*\))?\s*(?:\*\*)?\s*$"
 )
 _WORD_RE = re.compile(r"[^\W_]+(?:['’\-][^\W_]+)*", re.UNICODE)
 _DASH_RE = re.compile(r"—|(?<!\d)–|–(?!\d)| -- ")
+_DASH_RE_VI = re.compile(r"—| -- ")
 
 # ---------------------------------------------------------------------------
 # Tell rules.
@@ -463,9 +465,22 @@ def read_document_text(path: Path) -> str:
             if child.tag.endswith("}tbl"):
                 continue
             for para in [child] if child.tag.endswith("}p") else child.findall(".//w:p", ns):
+                p_style_el = para.find("./w:pPr/w:pStyle", ns)
+                p_style = (
+                    p_style_el.attrib.get(f"{{{ns['w']}}}val", "")
+                    if p_style_el is not None
+                    else ""
+                )
+                style_lower = p_style.lower()
+                if style_lower.startswith("toc"):
+                    continue
                 runs = [node.text for node in para.findall(".//w:t", ns) if node.text]
                 joined = "".join(runs).strip()
-                if joined:
+                if not joined:
+                    continue
+                if style_lower.startswith("heading") or style_lower in {"title", "subtitle"}:
+                    paragraphs.append(f"# {joined}")
+                else:
                     paragraphs.append(joined)
         return "\n\n".join(paragraphs)
     raise ValueError(f"Unsupported file extension '{suffix}'. Expected .md, .txt, or .docx.")
@@ -498,8 +513,9 @@ def extract_qualifying_prose(text: str) -> tuple[str, dict[str, int]]:
     fence_blanked = re.sub(
         r"```.*?```", lambda m: "\n" * m.group(0).count("\n"), cleaned, flags=re.DOTALL
     )
-    ref_match = _REF_HEADER_RE.search(fence_blanked)
-    if ref_match:
+    ref_matches = list(_REF_HEADER_RE.finditer(fence_blanked))
+    if ref_matches:
+        ref_match = ref_matches[-1]
         tail = cleaned[ref_match.start():]
         excluded["references_lines"] = len([ln for ln in tail.splitlines() if ln.strip()])
         cleaned = cleaned[: ref_match.start()]
@@ -618,7 +634,7 @@ def _compute_mtld(words: list[str], threshold: float = 0.72) -> float:
         if segment_len:
             ttr = len(types) / segment_len
             factors += (1.0 - ttr) / max(1e-9, 1.0 - threshold)
-        return len(seq) / max(1.0, factors)
+        return float(len(seq)) if factors <= 1e-9 else len(seq) / factors
 
     forward = _one_pass(words)
     backward = _one_pass(list(reversed(words)))
@@ -759,7 +775,8 @@ def scan_ai_tells(
         for pattern_id, category, scope, regex in _TELL_RULES:
             if scope != "all" and resolved_lang != scope:
                 continue
-            matches = [m.group(0) for m in regex.finditer(sent)]
+            active_rx = _DASH_RE_VI if (pattern_id == "8" and resolved_lang == "vi") else regex
+            matches = [m.group(0) for m in active_rx.finditer(sent)]
             if not matches:
                 continue
             family = _TELL_FAMILIES.get(pattern_id, f"rule-{pattern_id}")
@@ -892,7 +909,8 @@ _NARRATIVE_CITATION_RE = re.compile(
 
 def audit_citations(text: str) -> dict[str, list[str]]:
     """Cross-check in-text numeric and author-year citations against the reference list."""
-    ref_match = _REF_HEADER_RE.search(text)
+    ref_matches = list(_REF_HEADER_RE.finditer(text))
+    ref_match = ref_matches[-1] if ref_matches else None
     if not ref_match:
         return {"missing_in_references": [], "uncited_references": []}
 
@@ -1094,10 +1112,13 @@ def _compute_core_metrics(prose: str, lang: str) -> dict[str, object]:
         clause_sentences += 1
     mean_clause_depth = round(clauses / clause_sentences, 2) if clause_sentences else 0.0
 
-    nominalisations = len(
-        re.findall(r"\b\w{4,}(?:tion|sion|ment|ness|ity|ance|ence)\b", prose, re.IGNORECASE)
-    )
-    nominalisation_per_100w = round(nominalisations * 100 / max(1, qualifying_words), 2)
+    if lang == "vi":
+        nominalisation_per_100w: float | None = None
+    else:
+        nominalisations = len(
+            re.findall(r"\b\w{4,}(?:tion|sion|ment|ness|ity|ance|ence)\b", prose, re.IGNORECASE)
+        )
+        nominalisation_per_100w = round(nominalisations * 100 / max(1, qualifying_words), 2)
 
     return {
         "language": lang,
@@ -1280,8 +1301,13 @@ def _paragraph_risks(
         para = paragraphs[idx - 1]
         words = int(ev["words"])
         starved = bool(ev["starved"])
-        tells = len(scan_ai_tells(para, lang=resolved_lang))
-        templates = len(esl_rx.findall(para))
+        para_tells = scan_ai_tells(para, lang=resolved_lang)
+        tells = len(para_tells)
+        masked_para = _mask_for_tells(para)
+        templates = len(esl_rx.findall(masked_para))
+        non_template_tells = sum(
+            1 for t in para_tells if not esl_rx.search(str(t.get("match", "")))
+        )
         sent_lengths = [
             n for s in split_sentences(para) if (n := len(_tokenize_words(s, resolved_lang))) > 0
         ]
@@ -1297,8 +1323,8 @@ def _paragraph_risks(
             points += 35
         if templates >= 1:
             points += 20 * min(2, templates)
-        if tells >= 1:
-            points += 15 * min(2, tells)
+        if non_template_tells >= 1:
+            points += 15 * min(2, non_template_tells)
         if sent_count >= 3 and sent_cv < 0.30:
             points += 20
         points = min(100, points)
@@ -1359,7 +1385,8 @@ def audit_text(
 
     tell_rate = len(tells) * 300 / max(1, q_words)
     esl_rx = _ESL_TEMPLATES_VI if resolved_lang == "vi" else _ESL_TEMPLATES_EN
-    esl_hits = len(esl_rx.findall(prose))
+    masked_prose = "\n\n".join(_mask_for_tells(p) for p in paragraphs)
+    esl_hits = len(esl_rx.findall(masked_prose))
     esl_rate = esl_hits * 300 / max(1, q_words)
 
     words = _tokenize_words(prose, resolved_lang)
@@ -1412,7 +1439,7 @@ def _format_markdown(report: dict[str, object]) -> str:
         f"- Burstiness CV (SD/mean): **{m['burstiness_cv']}** (target >= 0.45; mean={m['mean_sentence_len']}, SD={m['sentence_len_sd']})",
         f"- Paragraph length CV: **{m['paragraph_cv']}** (target >= 0.25; {m['paragraph_count']} paragraphs)",
         f"- Starter diversity: **{m['starter_diversity']}** | Academic connector starts: **{m['academic_connector_starts']}** | MTLD: **{m['mtld_lexical_diversity']}** | Zipf slope: **{m['zipf_slope']}**",
-        f"- Mean clause depth: **{m['mean_clause_depth']}** | Nominalisation/100w: **{m['nominalisation_per_100w']}** | Punct entropy: **{m['punct_entropy_bits']} bits**",
+        f"- Mean clause depth: **{m['mean_clause_depth']}** | Nominalisation/100w: **{'N/A' if m['nominalisation_per_100w'] is None else m['nominalisation_per_100w']}** | Punct entropy: **{m['punct_entropy_bits']} bits**",
         f"- AI tells: **{len(report['ai_tells'])}** ({m.get('esl_template_per_300w', 0)} ESL-template/300w; {len(report['esl_templates']) and report['esl_templates']['count']} templates)",
         f"- Estimated high-risk prose share: **{report.get('flagged_word_pct', 0.0)}%** (local triage target <= 15% for <20% buffer; proxy only, not a Turnitin score)",
     ]

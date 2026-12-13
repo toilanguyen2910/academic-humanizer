@@ -99,7 +99,7 @@ the vendor score is **unmeasured**.
 | **Nominalisation / 100w** | 7–8 | 2–4 (technical prose varies) | reported; not scored |
 | **Voice alignment** | generic neutral voice | matched to `--voice-sample` rhythm and function-word profile | yes, with `--voice-sample` or `--baseline` |
 
-### Why the score is three bands, not one number
+### Why the score is four bands, not one number
 
 The previous engine emitted a single 0–100 `risk_score`. It saturated at 100 on the repository's own
 fixture, so every subsequent improvement was invisible — a gauge stuck at full scale. The engine now

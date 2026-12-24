@@ -148,7 +148,7 @@ Replace *"là minh chứng rõ nét cho..."* with *"kết quả từ [nguồn/b�
 Cut *"Với sự phát triển không ngừng / vượt bậc / nhanh chóng"*. Start directly with the technical constraint or empirical problem.
 
 ### V10. Cụm từ suy diễn sáo
-Replace *"Từ đó có thể thấy"*, *"Từ đó cho thấy"*, *"Điều này cho thấy rằng"* with the specific mechanism or measured result.
+Replace *"Từ đó có thể thấy"*, *"Từ đó cho thấy"*, *"Có thể thấy rằng"*, *"Điều này cho thấy rằng"* with the specific mechanism or measured result.
 
 ### V11. Đối lập hai vế máy móc
 **Mặc định GIỮ** khi hai vế đều được cân thật: mỗi vế có số liệu, dẫn chứng, hoặc điều kiện riêng. *"Một mặt… mặt khác…"* là cấu trúc chuẩn của phân tích chính sách cân bằng; xoá nó sẽ làm mất đối xứng mà bài cần.
@@ -166,7 +166,7 @@ Quy tắc này tách làm hai, vì hai nửa có giá trị ngược nhau:
 - **KHÔNG sửa:** *"được coi là"* / *"được xem là"* khi báo cáo một cách gọi còn tranh cãi mà tác giả không tự khẳng định. Đây là hedge hợp lệ, đúng theo [`academic-formats.md`](academic-formats.md) mục "Keep evidence-based uncertainty". Xoá nó sẽ làm phẳng một phân biệt nhận thức thật: *tôi thuật lại một cách gọi* ≠ *tôi khẳng định*. Quy tắc cũ mâu thuẫn với chính file academic-formats.
 
 ### V14. Khuôn cầm canh
-Cut dangling filler clauses (*"qua đó khẳng định..."*, *"nhằm mục đích nâng cao..."*). State the concrete result or comparative benchmark instead.
+Cut dangling filler clauses (*"qua đó khẳng định..."*, *"nhằm mục đích nâng cao..."*, *"đặc biệt đáng chú ý là"*). State the concrete result or comparative benchmark instead.
 - **KHÔNG còn cấm** *"một trong những … nhất"*. Đây là tiếng Việt học thuật **đúng** cho so sánh có xếp hạng ("one of the most X"), không phải sáo ngữ. Quy tắc cũ ép tác giả nói tuyệt đối sai. Chỉ sửa khi **không có nguồn/bảng xếp hạng nào** — lúc đó mới là khoe chữ rỗng.
 
 ### V15. Từ vựng thổi phồng sáo tiếng Việt

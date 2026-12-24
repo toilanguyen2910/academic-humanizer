@@ -1,5 +1,30 @@
 # Changelog
 
+## 3.3.0
+
+Editorial accuracy, epistemic-layer separation, and syntactic readability guards.
+
+- **Overloaded sentence detector (`overloaded_sentences`):** flags syntactically
+  compressed sentences (`>= 65` words, or `>= 50` words packed with `>= 2` parentheticals
+  or semicolons) in `metrics` and Markdown reports without penalising natural long
+  analytical sentences that carry burstiness.
+- **Vietnamese bilingual gloss overload (`bilingual_glosses` / `gloss_overload`):**
+  detects Vietnamese paragraphs stuffing `>= 4` inline English parenthetical translations
+  (excluding citations and short acronyms), nudging authors toward clean first-mention
+  term definitions.
+- **Expanded Vietnamese filler coverage:** added *"có thể thấy rằng"* to `§V10`,
+  *"đặc biệt đáng chú ý là"* to `§V14`, and removed rhetorical *"đáng chú ý là"* from
+  `_REASONING_CONNECTIVE_VI_RE` so filler does not inflate reasoning counts.
+- **Three-Priority Rule & Epistemic Separation (`SKILL.md`, `references/academic-formats.md`):**
+  codified editing priority (**Accuracy -> Argument -> Style**), the Primary-Source
+  Priority Ladder, Version/Limit Provenance, Open-Source vs. Commercial-Use/Open-Weight
+  license hygiene, Three Epistemic Layers (source fact vs. mechanistic explanation vs.
+  bounded assessment), `Claim -> Evidence -> Mechanism -> Boundary -> Link` synthesis arc,
+  and the **6-Dimension Self-Review Gate** with Author Accountability (oral defense test).
+- **Architecture diagram & tests:** rebuilt `docs/architecture.svg` for v3.3.0 and added
+  unit tests for overloaded sentences, Vietnamese gloss overload, and `§V10`/`§V14`
+  updates.
+
 ## 3.2.0
 
 Authorial reasoning & literature-synthesis guard — closing the blind spot where

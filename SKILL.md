@@ -5,7 +5,7 @@ description: |
   Use when writing, rewriting, or auditing academic essays, literature reviews, IMRaD research papers, or Vietnamese reports (tiểu luận, NCKH) for author-specific, evidence-dense prose and stylometric audit.
 license: MIT
 metadata:
-  version: "3.2.0"
+  version: "3.3.0"
 ---
 
 # Academic Humanizer
@@ -21,6 +21,8 @@ The goal is:
 > Prose that **could only have been written by this author about this material** — carrying specific, verified, low-probability content and reasoning that a generic model under a generic prompt would not have produced.
 
 That is the only axis that both changes what a trained classifier sees *and* makes the essay better. See [`references/turnitin-calibration.md`](references/turnitin-calibration.md).
+
+**Three-Priority Rule:** Always edit in strict order — **(1) Scientific & Factual Accuracy** (model versions, limits, licenses, benchmark scope) → **(2) Argument & Reasoning Structure** (causal mechanisms, boundary conditions, author synthesis) → **(3) Prose & Style** (rhythm, transitions, first-mention terminology). Never polish wording on unverified specs.
 
 ## Non-Negotiable Contract
 
@@ -68,7 +70,7 @@ When generating prose, break standard LLM macro-patterns:
 
 Every paragraph must carry at least one token a generic model has no reason to emit: a real figure, a named place or case, a dated citation, a properly used domain term.
 
-A paragraph with no figures, names, or citations is **[CITE NEEDED]** in disguise. The audit reports it under `evidence_density` with `starved: true`. Conversely, a long paragraph packed with model names, citations, and specifications (`>= 12` specifics, `>= 8/100w`) but almost no authorial reasoning connectives is flagged as `catalog_dump: true` — fix it by stating selection rationale, comparison criteria, and separating peer-reviewed evidence from vendor self-reported benchmarks (`references/academic-formats.md`).
+A paragraph with no figures, names, or citations is **[CITE NEEDED]** in disguise. The audit reports it under `evidence_density` with `starved: true`. Conversely, a long paragraph packed with model names, citations, and specifications (`>= 12` specifics, `>= 8/100w`) but almost no authorial reasoning connectives is flagged as `catalog_dump: true` — fix it using the **Authorial Trace Gate**, **Three Epistemic Layers** (source fact vs. mechanistic explanation vs. bounded assessment), and **Primary-Source Priority Ladder** (`references/academic-formats.md`). Explain *why* key numbers matter rather than dropping unexplained specs, and check `gloss_overload` in Vietnamese prose so each English term is defined once on first mention instead of stacked into parenthetical translations.
 
 Fix a starved paragraph by adding real material from the user's sources. Never invent a figure or a citation to satisfy this gate — a fabricated specific is worse than a flagged sentence.
 
@@ -79,7 +81,7 @@ Apply both layers together while writing or editing:
 1. **Editorial Pattern Cleanup:** Read [`references/humanizer-patterns.md`](references/humanizer-patterns.md) and eliminate `§1–§26` (`blader/humanizer` patterns with Academic Register Overrides) and Vietnamese academic tells `§V1–§V17`. Never swap accurate technical verbs (`tối ưu hóa`, `triển khai`) for awkward synonyms. Cut defensive apologetic filler using **Anti-Defensive Academic Prose** (`references/academic-formats.md`).
 2. **Editorial Diagrams (when figures are requested):** Use [`skills/diagram-design/SKILL.md`](skills/diagram-design/SKILL.md) for ERDs, architecture diagrams, flowcharts, and charts, verified via `python skills/diagram-design/scripts/self_check.py`.
 3. **Burstiness & Syntactic Variation:**
-   - Alternate crisp analytical statements (6–11 words) with complex multi-clause arguments, caveats, or source comparisons (24–38 words). Target sentence-length CV `>= 0.45`.
+   - Alternate crisp analytical statements (6–11 words) with complex multi-clause arguments, caveats, or source comparisons (24–38 words). Target sentence-length CV `>= 0.45`. Break `overloaded_sentences` (`>= 65` words, or `>= 50` words packed with `>= 2` parentheticals/semicolons) into clear cause-and-effect steps.
    - Never run 4+ consecutive sentences of roughly equal length, and never open 3+ consecutive sentences with the same subject.
    - Never chain sentence-initial academic transitions (*Furthermore*, *Moreover*, *Additionally*, *Consequently*, *Bên cạnh đó*, *Thêm vào đó*, *Hơn thế nữa*). Link paragraphs via shared concepts, specific contrasts, or causal implications.
    - Keep formal register intact: avoid casual contractions in APA/IEEE/NCKH papers (`§21` override), retain single evidence-backed academic hedges (`§9` override), and keep passive voice only in Methods where standard (`§11` override).
@@ -99,8 +101,8 @@ Inspect the JSON/Markdown output and loop until clean:
 2. **Paragraph-Level Triage:** Inspect `paragraph_risks` and `flagged_word_pct` (share of qualifying words inside `HIGH`-risk paragraphs). Prioritize fixing the longest `HIGH`-risk paragraphs first — adding real figures/sources from author notes, breaking formulaic openings/closings, and varying sentence rhythm — until `flagged_word_pct <= 15%` (ideally `0%`) and no band is `HIGH`. For the strongest protection against both AI detectors and Similarity, prefer **Human-First drafting** (author writes rough notes or a first draft, AI critiques and edits surgically).
 3. Fix any `hygiene_issues`, resolve `citation_issues` (missing or uncited references), and resolve every `verification_errors` item (`lost`/`added` numbers, URLs, code, YAML).
 4. Rewrite **only** the flagged spans by combining, splitting, or re-anchoring clauses around concrete facts — do not distort domain terms or synonym-spin healthy sentences.
-5. For research reports and full papers, run the **Claim-Evidence Map** and **5-Dimension Self-Review Gate** (`references/academic-formats.md`) before finishing.
-6. Re-run `python scripts/stylometry_audit.py <draft_path>` until `ai_tells`, `uniform_runs`, `repeated_openers`, `verification_errors`, and `citation_issues` are clear, `flagged_word_pct <= 15%`, and no band is HIGH. If `insufficient_prose` appears, the document is below 300 words and is not being scored — say so rather than reporting a band.
+5. For research reports and full papers, run the **Claim-Evidence & Spec Verification Ledger** and **6-Dimension Self-Review Gate** (including the **Author Accountability** oral-defense test in `references/academic-formats.md`) before finishing.
+6. Re-run `python scripts/stylometry_audit.py <draft_path>` until `ai_tells`, `uniform_runs`, `repeated_openers`, `overloaded_sentences`, `verification_errors`, and `citation_issues` are clear, `flagged_word_pct <= 15%`, and no band is HIGH. If `insufficient_prose` appears, the document is below 300 words and is not being scored — say so rather than reporting a band.
 
 ## What to Return
 

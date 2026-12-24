@@ -879,3 +879,47 @@ def test_catalog_dump_not_triggered_on_human_fixtures() -> None:
         assert all(not r.get("catalog_dump") for r in report["evidence_density"]), name
         if report["bands"] is not None:
             assert report["bands"]["evidence"]["catalog_dumps"] == 0, name
+
+
+def test_vi_bilingual_gloss_overload_and_exclusions() -> None:
+    packed = (
+        "Các mô hình tổ hợp cây quyết định (tree ensembles) gồm Rừng Ngẫu nhiên (Random Forests), "
+        "tìm điểm tách nhận biết dữ liệu thưa (sparsity-aware), phác thảo phân vị có trọng số "
+        "(weighted quantile sketch) và phân giỏ biểu đồ tần suất (histogram-based) cho kết quả nhanh."
+    )
+    clean_with_citations = (
+        "Nghiên cứu của Chen & Guestrin (2016) cùng Ke et al. (2017) chạy trên (GPU) và (CPU) "
+        "cho học trong ngữ cảnh (in-context learning)."
+    )
+    ev_packed = sa._paragraph_evidence([packed], "vi")
+    ev_clean = sa._paragraph_evidence([clean_with_citations], "vi")
+    assert ev_packed[0]["bilingual_glosses"] == 5
+    assert ev_packed[0]["gloss_overload"] is True
+    assert ev_clean[0]["bilingual_glosses"] == 1
+    assert ev_clean[0]["gloss_overload"] is False
+
+
+def test_overloaded_sentences_caught_without_flagging_golden_essay() -> None:
+    monster = (
+        "XGBoost (Chen & Guestrin, 2016) tích hợp cơ chế chính quy hóa chống quá khớp, "
+        "thuật toán tìm điểm tách nhận biết dữ liệu thưa (sparsity-aware), phác thảo phân vị "
+        "có trọng số (weighted quantile sketch) cùng tối ưu hóa bộ nhớ đệm; LightGBM (Ke et al., 2017) "
+        "lại phân giỏ biểu đồ tần suất giúp tăng tốc hơn 20 lần."
+    )
+    report = sa.audit_text(monster, lang="vi")
+    assert len(report["metrics"]["overloaded_sentences"]) == 1
+    assert "Overloaded sentences (1):" in sa._format_markdown(report)
+
+    golden = (FIXTURES_DIR / "golden_essay.md").read_text(encoding="utf-8")
+    golden_report = sa.audit_text(golden, lang="en")
+    assert golden_report["metrics"]["overloaded_sentences"] == []
+
+
+def test_v10_and_v14_expanded_vietnamese_fillers() -> None:
+    prose = (
+        "Có thể thấy rằng mô hình cây vẫn ổn định trên tập cỡ trung bình. "
+        "Đặc biệt đáng chú ý là chi phí bộ nhớ tăng nhanh theo số hàng."
+    )
+    tells = sa.scan_ai_tells(prose, lang="vi")
+    by_id = {t["pattern_id"] for t in tells}
+    assert {"V10", "V14"}.issubset(by_id)

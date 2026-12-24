@@ -250,7 +250,10 @@ _TELL_RULES: tuple[tuple[str, str, str, re.Pattern[str]], ...] = (
         "V10",
         "VI deductive filler",
         "vi",
-        re.compile(r"\b(?:từ đó (?:có thể )?thấy|điều này (?:cho thấy rằng|khẳng định))\b", re.IGNORECASE),
+        re.compile(
+            r"\b(?:từ đó (?:có thể )?thấy|có thể thấy rằng|điều này (?:cho thấy rằng|khẳng định))\b",
+            re.IGNORECASE,
+        ),
     ),
     (
         "V11",
@@ -285,7 +288,7 @@ _TELL_RULES: tuple[tuple[str, str, str, re.Pattern[str]], ...] = (
         "vi",
         re.compile(
             r"\b(?:qua đó (?:khẳng định|góp phần|nhấn mạnh|đề cao)|"
-            r"nhằm mục đích (?:nâng cao|khẳng định))\b",
+            r"nhằm mục đích (?:nâng cao|khẳng định)|đặc biệt đáng chú ý là)\b",
             re.IGNORECASE,
         ),
     ),
@@ -421,9 +424,45 @@ _REASONING_CONNECTIVE_RE = re.compile(
 _REASONING_CONNECTIVE_VI_RE = re.compile(
     r"\b(?:bởi vì|do đó|vì vậy|cho nên|chỉ khi|trừ khi|mặc dù|tuy nhiên|ngược lại|"
     r"trái lại|trong khi|giới hạn ở|phụ thuộc vào|không đồng nghĩa|chưa đủ để|"
-    r"nguyên nhân|lý do|phù hợp với|mâu thuẫn với|không ngang bằng|đáng chú ý là)\b",
+    r"nguyên nhân|lý do|phù hợp với|mâu thuẫn với|không ngang bằng)\b",
     re.IGNORECASE,
 )
+# Parenthetical English technical glosses in Vietnamese prose, e.g. "(tree ensembles)",
+# "(sparsity-aware)". Excludes citations with years/et al. and short acronyms like (GPU).
+_VI_BILINGUAL_GLOSS_RE = re.compile(r"\([A-Za-z][A-Za-z0-9\-\s/+]{2,55}\)")
+
+
+def _count_vi_bilingual_glosses(para: str) -> int:
+    """Count inline English technical glosses inside a Vietnamese paragraph."""
+    count = 0
+    for m in _VI_BILINGUAL_GLOSS_RE.finditer(para):
+        inner = m.group(0)[1:-1].strip()
+        if re.search(r"\b(?:19|20)\d{2}\b|\bet\s+al\.?", inner, re.IGNORECASE):
+            continue
+        if len(inner) <= 4 and inner.isupper():
+            continue
+        count += 1
+    return count
+
+
+def _find_overloaded_sentences(sentences: list[str], lang: str) -> list[dict[str, object]]:
+    """Flag syntactically overloaded sentences (>=65w, or >=50w packed with >=2 parens/semicolons)."""
+    hits: list[dict[str, object]] = []
+    for idx, sent in enumerate(sentences, start=1):
+        wc = len(_tokenize_words(sent, lang))
+        if wc < 50:
+            continue
+        clause_breaks = sent.count("(") + sent.count(";")
+        if wc >= 65 or clause_breaks >= 2:
+            hits.append(
+                {
+                    "sentence_index": idx,
+                    "words": wc,
+                    "parens_and_semicolons": clause_breaks,
+                    "excerpt": sent[:120] + ("..." if len(sent) > 120 else ""),
+                }
+            )
+    return hits
 _NUMERIC_TOKEN_RE = re.compile(r"(?<![\w.])\d+(?:[.,]\d+)*(?![\w])")
 # A paragraph that reasons about a measurement references one without restating it.
 # Counting only fresh figures marked every interpretive paragraph as "starved", which
@@ -1086,6 +1125,8 @@ def _paragraph_evidence(paragraphs: list[str], lang: str) -> list[dict[str, obje
             and density >= 8.0
             and (connective == 0 or (specific / connective) >= 12.0)
         )
+        bilingual_glosses = _count_vi_bilingual_glosses(para) if lang == "vi" else 0
+        gloss_overload = lang == "vi" and bilingual_glosses >= 4
         rows.append(
             {
                 "paragraph": i,
@@ -1099,6 +1140,8 @@ def _paragraph_evidence(paragraphs: list[str], lang: str) -> list[dict[str, obje
                 "quant_claims": quant_claims,
                 "boilerplate": boilerplate,
                 "catalog_dump": catalog_dump,
+                "bilingual_glosses": bilingual_glosses,
+                "gloss_overload": gloss_overload,
                 "evidence_per_100w": round(density, 2),
                 "starved": not anchored,
             }
@@ -1167,6 +1210,7 @@ def _compute_core_metrics(prose: str, lang: str) -> dict[str, object]:
         "nominalisation_per_100w": nominalisation_per_100w,
         "uniform_runs": _find_uniform_runs(sent_lengths),
         "repeated_openers": _find_repeated_openers(sentences),
+        "overloaded_sentences": _find_overloaded_sentences(sentences, lang),
     }
 
 
@@ -1491,6 +1535,14 @@ def _format_markdown(report: dict[str, object]) -> str:
         lines.append(f"- Uniform-length sentence streaks: {m['uniform_runs']}")
     if m["repeated_openers"]:
         lines.append(f"- Repeated sentence openers (§7): {m['repeated_openers']}")
+    if m.get("overloaded_sentences"):
+        lines.append(
+            f"- Overloaded sentences ({len(m['overloaded_sentences'])}): "
+            + ", ".join(
+                f"S{s['sentence_index']} ({s['words']}w)"
+                for s in m["overloaded_sentences"]
+            )
+        )
     if report.get("bands"):
         for key in ("rhythm", "lexicon", "esl_template", "evidence"):
             band = report["bands"][key]
@@ -1537,6 +1589,16 @@ def _format_markdown(report: dict[str, object]) -> str:
                     f"{r['distinct_specifies']} specifics ({r['evidence_per_100w']}/100w) with "
                     f"{r['reasoning_connectives']} reasoning connectives — add selection rationale, "
                     f"comparison criteria, and separate peer-reviewed vs. vendor benchmarks."
+                )
+        gloss_paras = [r for r in report["evidence_density"] if r.get("gloss_overload")]
+        if gloss_paras:
+            lines.append("")
+            lines.append(f"## Bilingual Gloss Overload ({len(gloss_paras)})")
+            for r in gloss_paras:
+                lines.append(
+                    f"- Paragraph {r['paragraph']} ({r['words']}w): "
+                    f"{r['bilingual_glosses']} inline English parenthetical glosses — define each "
+                    f"key term once on first mention, then reuse the short form."
                 )
     if report.get("hygiene_issues"):
         lines.append("")

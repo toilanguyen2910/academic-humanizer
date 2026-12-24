@@ -125,7 +125,7 @@ python scripts/sync_upstream.py
 
 ```bash
 python scripts/validate-package.py   # manifests, versions, links, docs↔code parity, stdlib, CLI flags
-python -m pytest tests -v            # 85 tests
+python -m pytest tests -v            # 88 tests
 ```
 
 Both run in CI on every push.

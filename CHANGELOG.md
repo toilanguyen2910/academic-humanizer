@@ -1,5 +1,31 @@
 # Changelog
 
+## 3.2.0
+
+Authorial reasoning & literature-synthesis guard — closing the blind spot where
+chronological paper/model dumps passed every surface metric with `LOW` risk.
+
+- **Vietnamese reasoning connectives (`_REASONING_CONNECTIVE_VI_RE`):** `reasoning_connectives`
+  now matches Vietnamese analytical, causal, and boundary-condition markers instead of
+  returning `0` on every Vietnamese paragraph.
+- **Literature Catalog Dump detector (`catalog_dump`):** flags long paragraphs (`>= 100`
+  words) packed with entity names, numbers, and citations (`>= 12` distinct specifics,
+  `>= 8/100w`) but almost no authorial reasoning connectives (`0` or `specifics / connectives >= 12`).
+  Reported in `evidence_density`, `paragraph_risks`, `bands.evidence.catalog_dumps`, and a
+  dedicated `## Literature Catalog Dumps` Markdown section.
+- **New Vietnamese pattern `§V17` (Formulaic synthesis pivots & sweeping time openers):**
+  flags unanchored sweeping openers (*"Trong nhiều năm,..."*, *"Từ lâu,..."*) and formulaic
+  literature-stitching pivots (*"khắc phục nút thắt này"*, *"trước hạn chế này/đó"*,
+  *"về phía ..."*), plus *"bước ngoặt thực sự"* under `§V15`.
+- **Prompt & format rules:** Added **Authorial Trace Gate** (selection rationale,
+  comparison criterion, generalization boundary, operational takeaway) and **Source-Tier &
+  Benchmark Hygiene** (separating peer-reviewed studies from vendor self-reported
+  benchmarks, hardware-confounded speed vs. accuracy, and taxonomic precision) to
+  `references/academic-formats.md` and `SKILL.md`.
+- **Architecture diagram & tests:** Rebuilt `docs/architecture.svg` for v3.2.0 / `§V1–§V17`
+  and added regression tests for `§V17`, Vietnamese reasoning connectives, and catalog-dump
+  detection.
+
 ## 3.1.1
 
 Correctness pass on the audit engine, plus an architecture diagram that matches the

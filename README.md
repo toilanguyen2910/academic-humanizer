@@ -99,7 +99,7 @@ python scripts/sync_upstream.py
 | 25 | **Writing about the document instead of its subject** | Avoid self-referential filler unless formal dissertation roadmap |
 | 26 | **Re-explaining what the reader knows** | Skip textbook definitions in upper-level papers (manual review) |
 
-### Vietnamese Academic Extensions (`§V1–§V16`)
+### Vietnamese Academic Extensions (`§V1–§V17`)
 
 | # | Pattern | Fix |
 |---|---|---|
@@ -119,12 +119,13 @@ python scripts/sync_upstream.py
 | V14 | **Khuôn cầm canh** | Cut *"qua đó khẳng định"*; **no longer bans** *"một trong những … nhất"* (correct Vietnamese) |
 | V15 | **Từ vựng thổi phồng sáo tiếng Việt** | Purge *"đánh dấu bước ngoặt / mở ra kỷ nguyên mới"*; keep tech terms |
 | V16 | **Dấu tiếng Việt không chuẩn hóa (NFC)** | Normalise NFC; decomposed text previously disabled the whole Vietnamese layer silently |
+| V17 | **Chuyển ý tổng hợp khuôn mẫu và mở đầu khái quát** | Cut sweeping time openers (*"Trong nhiều năm,..."*) and formulaic synthesis pivots (*"khắc phục nút thắt này"*, *"về phía..."*); scope the claim and link via author reasoning |
 
 ## Quality Gates
 
 ```bash
 python scripts/validate-package.py   # manifests, versions, links, docs↔code parity, stdlib, CLI flags
-python -m pytest tests -v            # 54 tests
+python -m pytest tests -v            # 85 tests
 ```
 
 Both run in CI on every push.

@@ -5,7 +5,7 @@ Maintainer guide for `academic-humanizer`. Keep the skill portable across Antigr
 ## Key files
 
 - `SKILL.md`: Primary skill prompt (`<= 3,500` words). Uses progressive disclosure pointing to `references/` and `scripts/`.
-- `references/humanizer-patterns.md`: Pattern catalog (`§1–§26` synced with `blader/humanizer`, plus `§V1–§V16` Vietnamese academic tells).
+- `references/humanizer-patterns.md`: Pattern catalog (`§1–§26` synced with `blader/humanizer`, plus `§V1–§V17` Vietnamese academic tells).
 - `references/academic-formats.md`: Protected Zones and academic structure rules.
 - `references/turnitin-calibration.md`: Turnitin AI detection behaviour, the non-native-writer constraint, and stylometry proxy targets.
 - `scripts/stylometry_audit.py`: Stdlib-only `.md`/`.txt`/`.docx` audit CLI. Emits **four independent bands** (`rhythm`, `lexicon`, `esl_template`, `evidence`) plus per-paragraph evidence density. There is deliberately no single 0–100 score: it saturated and hid improvements.

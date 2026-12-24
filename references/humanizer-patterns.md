@@ -1,8 +1,8 @@
 # Humanizer Patterns & Academic Register Overrides
 
-Adapted from `blader/humanizer` v4.0.0 (`§1–§26`) and extended with Vietnamese academic AI tells (`§V1–§V16`). Apply every pattern while preserving citations, exact data, quotes, and scholarly register.
+Adapted from `blader/humanizer` v4.0.0 (`§1–§26`) and extended with Vietnamese academic AI tells (`§V1–§V17`). Apply every pattern while preserving citations, exact data, quotes, and scholarly register.
 
-> **Coverage note.** The catalogue below defines 42 patterns. `scripts/stylometry_audit.py` machine-checks every Vietnamese tell (§V1–§V16) and the 18 English patterns with a reliable string signature. Pattern §7 is machine-checked structurally as `repeated_openers`. Patterns §2, §6, §10, §11, §19, §20, §24, and §26 need structural judgement a regex cannot make; the audit reports them under `manual_review_patterns` so they are never silently skipped. §V16 is an input-normalisation rule enforced by the engine itself, not a prose tell.
+> **Coverage note.** The catalogue below defines 43 patterns. `scripts/stylometry_audit.py` machine-checks every Vietnamese tell (§V1–§V17) and the 18 English patterns with a reliable string signature. Pattern §7 is machine-checked structurally as `repeated_openers`. Patterns §2, §6, §10, §11, §19, §20, §24, and §26 need structural judgement a regex cannot make; the audit reports them under `manual_review_patterns` so they are never silently skipped. §V16 is an input-normalisation rule enforced by the engine itself, not a prose tell.
 
 > **Detector honesty.** None of these rules is a Turnitin setting. A supervised classifier does not read a word blacklist; it reads the distribution of token choices and the shape of the argument. Removing a connector or an em-dash is a *prose-quality* pass, not a detection-evasion pass. See [`turnitin-calibration.md`](turnitin-calibration.md).
 
@@ -116,7 +116,7 @@ Do not re-define foundational textbook terms (`machine learning`, `supply and de
 
 ---
 
-## G. Vietnamese Academic Tells (§V1–§V16)
+## G. Vietnamese Academic Tells (§V1–§V17)
 
 > **Synonym-spinning warning:** Do not mechanically rotate technical terms or ordinary verbs (`tối ưu hóa`, `nâng cao`, `triển khai`) with rare synonyms to boost lexical diversity; artificial synonym rotation increases AI-paraphraser signatures (`MATTR` inflation) and hurts domain precision.
 
@@ -174,3 +174,6 @@ Purge unmistakable clichés (*"đánh dấu bước ngoặt"*, *"mở ra kỷ ng
 
 ### V16. Dấu tiếng Việt không chuẩn hóa (NFC)
 Kiểm tra văn bản ở dạng **NFC** trước khi chấm tell. Bản NFD (macOS, Pages, một số công cụ xuất docx) làm mật độ dấu tụt dưới ngưỡng, khiến layer VI tắt im lặng. Đây là **rule chuẩn hoá đầu vào**, không phải tell về văn phong: engine tự chuẩn hoá NFC và phát cảnh báo `non_nfc_text` khi phát hiện văn bản gốc ở dạng phân rã.
+
+### V17. Chuyển ý tổng hợp khuôn mẫu và mở đầu khái quát
+Cắt các mở đầu khái quát theo thời gian không giới hạn phạm vi (*"Trong nhiều năm,..."*, *"Trong suốt nhiều thập kỷ,..."*, *"Từ lâu,..."*) và các cầu nối lắp ghép tổng quan tài liệu (*"khắc phục nút thắt này"*, *"giải quyết nút thắt này"*, *"trước hạn chế này/đó"*, *"về phía [tổ chức]"*, *"nhìn từ góc độ này"*). Thay bằng phạm vi cụ thể (cỡ dữ liệu, họ mô hình, điều kiện đánh giá) và nối đoạn trực tiếp bằng lập luận hoặc nhận xét của tác giả.

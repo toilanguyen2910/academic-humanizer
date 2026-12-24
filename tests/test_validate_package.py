@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -94,7 +95,7 @@ def test_stale_vi_range_string_fails(tmp_path: Path) -> None:
     repo = _clone_minimal_repo(tmp_path / "repo")
     agents = repo / "AGENTS.md"
     agents.write_text(
-        agents.read_text(encoding="utf-8").replace("§V1–§V16", "§V1–§V8"),
+        re.sub(r"§V1–§V\d+", "§V1–§V8", agents.read_text(encoding="utf-8")),
         encoding="utf-8",
     )
     errors = vp.validate_repo(repo)
@@ -118,7 +119,7 @@ def test_stale_architecture_svg_fails(tmp_path: Path) -> None:
     repo = _clone_minimal_repo(tmp_path / "repo")
     svg_path = repo / "docs" / "architecture.svg"
     svg_path.write_text(
-        svg_path.read_text(encoding="utf-8").replace("v3.1.1", "v9.9.9"),
+        re.sub(r"v\d+\.\d+\.\d+", "v9.9.9", svg_path.read_text(encoding="utf-8")),
         encoding="utf-8",
     )
     errors = vp.validate_repo(repo)

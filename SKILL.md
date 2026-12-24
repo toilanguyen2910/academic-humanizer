@@ -5,7 +5,7 @@ description: |
   Use when writing, rewriting, or auditing academic essays, literature reviews, IMRaD research papers, or Vietnamese reports (tiểu luận, NCKH) for author-specific, evidence-dense prose and stylometric audit.
 license: MIT
 metadata:
-  version: "3.1.1"
+  version: "3.2.0"
 ---
 
 # Academic Humanizer
@@ -62,13 +62,13 @@ When generating prose, break standard LLM macro-patterns:
 - **Asymmetry by design:** Spend the most space on the part of the argument the author actually finds hard or contested. Give the standard objection one short paragraph. Human essays are lumpy; model essays are balanced.
 - Vary paragraph sizes intentionally (pair concise 60–90 word analytical pivots with dense 150–210 word evidence paragraphs rather than uniform 110-word blocks).
 - Replace generic background openings and textbook definitions with the specific empirical tension, mechanism, or gap from the prompt or user notes.
-- Group literature around methodological disagreements or boundary conditions instead of sequential "Author A found X. Author B found Y." summaries.
+- Group literature around methodological disagreements or boundary conditions instead of sequential "Author A found X. Author B found Y." summaries, and apply the **Authorial Trace Gate** (`references/academic-formats.md`) so every survey section states why studies were selected, the comparison criterion, and the author's takeaway.
 
 ### Stage 3 — Evidence Density Gate (the load-bearing gate)
 
 Every paragraph must carry at least one token a generic model has no reason to emit: a real figure, a named place or case, a dated citation, a properly used domain term.
 
-A paragraph with no figures, names, or citations is **[CITE NEEDED]** in disguise. The audit reports it under `evidence_density` with `starved: true`.
+A paragraph with no figures, names, or citations is **[CITE NEEDED]** in disguise. The audit reports it under `evidence_density` with `starved: true`. Conversely, a long paragraph packed with model names, citations, and specifications (`>= 12` specifics, `>= 8/100w`) but almost no authorial reasoning connectives is flagged as `catalog_dump: true` — fix it by stating selection rationale, comparison criteria, and separating peer-reviewed evidence from vendor self-reported benchmarks (`references/academic-formats.md`).
 
 Fix a starved paragraph by adding real material from the user's sources. Never invent a figure or a citation to satisfy this gate — a fabricated specific is worse than a flagged sentence.
 
@@ -76,7 +76,7 @@ Fix a starved paragraph by adding real material from the user's sources. Never i
 
 Apply both layers together while writing or editing:
 
-1. **Editorial Pattern Cleanup:** Read [`references/humanizer-patterns.md`](references/humanizer-patterns.md) and eliminate `§1–§26` (`blader/humanizer` patterns with Academic Register Overrides) and Vietnamese academic tells `§V1–§V16`. Never swap accurate technical verbs (`tối ưu hóa`, `triển khai`) for awkward synonyms. Cut defensive apologetic filler using **Anti-Defensive Academic Prose** (`references/academic-formats.md`).
+1. **Editorial Pattern Cleanup:** Read [`references/humanizer-patterns.md`](references/humanizer-patterns.md) and eliminate `§1–§26` (`blader/humanizer` patterns with Academic Register Overrides) and Vietnamese academic tells `§V1–§V17`. Never swap accurate technical verbs (`tối ưu hóa`, `triển khai`) for awkward synonyms. Cut defensive apologetic filler using **Anti-Defensive Academic Prose** (`references/academic-formats.md`).
 2. **Editorial Diagrams (when figures are requested):** Use [`skills/diagram-design/SKILL.md`](skills/diagram-design/SKILL.md) for ERDs, architecture diagrams, flowcharts, and charts, verified via `python skills/diagram-design/scripts/self_check.py`.
 3. **Burstiness & Syntactic Variation:**
    - Alternate crisp analytical statements (6–11 words) with complex multi-clause arguments, caveats, or source comparisons (24–38 words). Target sentence-length CV `>= 0.45`.

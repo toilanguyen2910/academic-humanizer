@@ -21,6 +21,16 @@ During any drafting, humanizing, or audit-rewrite pass, treat the following span
 
 - **Zero fabricated sources:** Never invent author names, DOIs, journal titles, page numbers, or statistics. If the user's outline lacks a citation for an empirical claim, insert `[CITE NEEDED: topic]` and flag it clearly.
 - **Fact-preservation check:** After rewriting any paragraph, verify every date, number, entity name, and causal direction matches the source notes.
+- **Source-tier & benchmark hygiene:** Explicitly separate peer-reviewed empirical studies (e.g., NeurIPS, Nature) from vendor self-reported benchmarks, release notes, or unrefereed preprints. Keep hardware-confounded speed measurements (e.g., GPU vs. CPU) distinct from predictive accuracy findings rather than collapsing both into one caveat.
+- **Taxonomic precision:** Never collapse a specific model family into a broader parent term loosely (e.g., do not substitute *decision trees* / *cây quyết định* for *GBDT* across a technical comparison), and verify architectural mechanism descriptions against the cited paper.
+
+## Authorial Trace Gate (Literature Reviews & Surveys)
+
+Even a paragraph with zero AI tells and high citation density reads as AI-synthesised when it lists papers chronologically (*Study A -> Study B -> Model C -> Model D*) without authorial judgement. Every survey or related-work section should carry explicit authorial trace:
+1. **Selection rationale:** Why these studies or model generations were chosen over others.
+2. **Comparison criterion:** Which exact axis (dataset size, evaluation protocol, hardware budget, latency vs. accuracy) anchors the comparison.
+3. **Generalization boundary:** Where a cited benchmark stops applying (sample-size ceiling, feature cap, hardware mismatch).
+4. **Operational takeaway:** What the synthesis implies for the author's own research design or method choice.
 
 ## Reverse Outlining & Paragraph Craft
 

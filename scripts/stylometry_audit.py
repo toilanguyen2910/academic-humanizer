@@ -294,8 +294,19 @@ _TELL_RULES: tuple[tuple[str, str, str, re.Pattern[str]], ...] = (
         "VI inflated cliché lexicon",
         "vi",
         re.compile(
-            r"\b(?:đánh dấu bước ngoặt|mở ra kỷ nguyên|kỷ nguyên mới|tương lai tươi sáng|"
+            r"\b(?:đánh dấu bước ngoặt|bước ngoặt thực sự|mở ra kỷ nguyên|kỷ nguyên mới|tương lai tươi sáng|"
             r"hướng đi đúng đắn|di sản bền vững|tiềm năng to lớn|ấn tượng khó quên|in đậm dấu ấn)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "V17",
+        "VI formulaic synthesis pivot or sweeping opener",
+        "vi",
+        re.compile(
+            r"(?:^|\.\s+)(?:trong nhiều năm(?: qua)?|trong suốt nhiều (?:năm|thập kỷ)|từ lâu)\s*,|"
+            r"\b(?:khắc phục nút thắt này|giải quyết nút thắt này|trước hạn chế (?:này|đó)|"
+            r"về phía [A-ZÀ-Ỹ]\w*|nhìn từ góc độ này)\b",
             re.IGNORECASE,
         ),
     ),
@@ -405,6 +416,12 @@ _CLAUSE_SUBORDINATORS_VI = re.compile(
 _REASONING_CONNECTIVE_RE = re.compile(
     r"\b(?:because|since|given that|which is why|only if|unless|whereas|as a result of|"
     r"the reason|explains why|consistent with|contradicts|conditional on)\b",
+    re.IGNORECASE,
+)
+_REASONING_CONNECTIVE_VI_RE = re.compile(
+    r"\b(?:bởi vì|do đó|vì vậy|cho nên|chỉ khi|trừ khi|mặc dù|tuy nhiên|ngược lại|"
+    r"trái lại|trong khi|giới hạn ở|phụ thuộc vào|không đồng nghĩa|chưa đủ để|"
+    r"nguyên nhân|lý do|phù hợp với|mâu thuẫn với|không ngang bằng|đáng chú ý là)\b",
     re.IGNORECASE,
 )
 _NUMERIC_TOKEN_RE = re.compile(r"(?<![\w.])\d+(?:[.,]\d+)*(?![\w])")
@@ -1017,7 +1034,8 @@ def _paragraph_evidence(paragraphs: list[str], lang: str) -> list[dict[str, obje
                     caps_all.append(tok.lower())
         caps = len(set(caps_all))
 
-        connective = len(_REASONING_CONNECTIVE_RE.findall(para))
+        reasoning_rx = _REASONING_CONNECTIVE_VI_RE if lang == "vi" else _REASONING_CONNECTIVE_RE
+        connective = len(reasoning_rx.findall(para))
         measurements = len(_MEASURE_REFERENCE_RE.findall(para))
         quant_claims = len(_QUANT_CLAIM_RE.findall(para))
 
@@ -1060,6 +1078,14 @@ def _paragraph_evidence(paragraphs: list[str], lang: str) -> list[dict[str, obje
             and not repetitive
             and (density >= 1.5 or interpretive)
         )
+        # Literature catalog dump: a long paragraph packed with model names, citations,
+        # and specs but little or no authorial reasoning/evaluation connecting them.
+        catalog_dump = (
+            len(words) >= 100
+            and specific >= 12
+            and density >= 8.0
+            and (connective == 0 or (specific / connective) >= 12.0)
+        )
         rows.append(
             {
                 "paragraph": i,
@@ -1072,6 +1098,7 @@ def _paragraph_evidence(paragraphs: list[str], lang: str) -> list[dict[str, obje
                 "measurement_refs": measurements,
                 "quant_claims": quant_claims,
                 "boilerplate": boilerplate,
+                "catalog_dump": catalog_dump,
                 "evidence_per_100w": round(density, 2),
                 "starved": not anchored,
             }
@@ -1225,6 +1252,7 @@ def _score_bands(
     esl_rate_per_300w: float,
     starved_paragraphs: int,
     paragraph_count: int,
+    catalog_dumps: int = 0,
 ) -> dict[str, object]:
     """Replace the single 0-100 number with three independent, length-normalised bands.
 
@@ -1271,6 +1299,8 @@ def _score_bands(
         evidence = min(100, round(starved_paragraphs * 100 / paragraph_count))
         if paragraph_count < 8:
             evidence = round(evidence * 0.5)
+        if catalog_dumps:
+            evidence = min(100, evidence + min(40, catalog_dumps * 20))
 
     # Overall band is the worst axis: a passage can be rhythmically human and still be
     # evidence-starved or template-saturated, which are the failure modes that actually
@@ -1283,7 +1313,12 @@ def _score_bands(
         "rhythm": {"points": rhythm, "level": _band(rhythm)},
         "lexicon": {"points": lexicon, "level": _band(lexicon), "per_300w": round(tell_rate_per_300w, 2)},
         "esl_template": {"points": esl, "level": _band(esl), "per_300w": round(esl_rate_per_300w, 2)},
-        "evidence": {"points": evidence, "level": _band(evidence), "starved_paragraphs": starved_paragraphs},
+        "evidence": {
+            "points": evidence,
+            "level": _band(evidence),
+            "starved_paragraphs": starved_paragraphs,
+            "catalog_dumps": catalog_dumps,
+        },
         "overall": overall,
     }
 
@@ -1319,8 +1354,11 @@ def _paragraph_risks(
             sent_cv = 0.0
 
         points = 0
+        catalog_dump = bool(ev.get("catalog_dump", False))
         if starved and words >= 45:
             points += 35
+        if catalog_dump:
+            points += 20
         if templates >= 1:
             points += 20 * min(2, templates)
         if non_template_tells >= 1:
@@ -1340,6 +1378,7 @@ def _paragraph_risks(
                 "sent_count": sent_count,
                 "sent_cv": sent_cv,
                 "starved": starved,
+                "catalog_dump": catalog_dump,
             }
         )
     return risks
@@ -1375,6 +1414,7 @@ def audit_text(
 
     evidence_rows = _paragraph_evidence(paragraphs, resolved_lang)
     starved = sum(1 for r in evidence_rows if r["starved"])
+    catalog_dumps = sum(1 for r in evidence_rows if r.get("catalog_dump"))
     paragraph_risks = _paragraph_risks(paragraphs, evidence_rows, resolved_lang)
     flagged_word_pct = round(
         sum(int(r["words"]) for r in paragraph_risks if r["level"] == "HIGH")
@@ -1392,7 +1432,9 @@ def audit_text(
     words = _tokenize_words(prose, resolved_lang)
     fn_probs, fn_share, fn_entropy = _function_word_profile(words)
 
-    bands = _score_bands(metrics, tell_rate, esl_rate, starved, len(evidence_rows))
+    bands = _score_bands(
+        metrics, tell_rate, esl_rate, starved, len(evidence_rows), catalog_dumps=catalog_dumps
+    )
 
     sufficient = q_words >= MIN_PROSE_WORDS
     result: dict[str, object] = {
@@ -1465,7 +1507,8 @@ def _format_markdown(report: dict[str, object]) -> str:
             for r in flagged_paras:
                 lines.append(
                     f"- Paragraph {r['paragraph']} ({r['words']}w) — **{r['level']}** ({r['points']}/100): "
-                    f"tells={r['tells']}, templates={r['templates']}, sent_cv={r['sent_cv']}, starved={r['starved']}"
+                    f"tells={r['tells']}, templates={r['templates']}, sent_cv={r['sent_cv']}, "
+                    f"starved={r['starved']}, catalog_dump={r.get('catalog_dump', False)}"
                 )
     if report["ai_tells"]:
         lines.append("")
@@ -1483,6 +1526,17 @@ def _format_markdown(report: dict[str, object]) -> str:
                     f"- Paragraph {r['paragraph']} ({r['words']}w): "
                     f"{r['numbers']} numbers, {r['citations']} citations, "
                     f"{r['proper_nouns']} names -> {r['evidence_per_100w']}/100w"
+                )
+        dumps = [r for r in report["evidence_density"] if r.get("catalog_dump")]
+        if dumps:
+            lines.append("")
+            lines.append(f"## Literature Catalog Dumps ({len(dumps)})")
+            for r in dumps:
+                lines.append(
+                    f"- Paragraph {r['paragraph']} ({r['words']}w): "
+                    f"{r['distinct_specifies']} specifics ({r['evidence_per_100w']}/100w) with "
+                    f"{r['reasoning_connectives']} reasoning connectives — add selection rationale, "
+                    f"comparison criteria, and separate peer-reviewed vs. vendor benchmarks."
                 )
     if report.get("hygiene_issues"):
         lines.append("")

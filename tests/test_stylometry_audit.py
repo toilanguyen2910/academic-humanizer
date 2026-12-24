@@ -826,3 +826,56 @@ def test_vi_paragraph_risk_does_not_double_count_tell_and_template() -> None:
     # 1 template (+20), not double-counted as tell (+15) -> 20 pts (MODERATE), not 35
     assert risks[0]["templates"] == 1
     assert risks[0]["points"] == 20
+
+
+def test_v17_flags_sweeping_openers_and_formulaic_synthesis_pivots() -> None:
+    prose = (
+        "Trong nhiều năm, học sâu chưa vượt qua được GBDT trên dữ liệu bảng cỡ trung bình. "
+        "Khắc phục nút thắt này, nhóm tác giả đề xuất nén từng hàng thành vector tóm tắt. "
+        "Về phía Prior Labs, phiên bản mới mở rộng lên 100.000 mẫu. "
+        "Bước ngoặt thực sự diễn ra vào tháng 1/2025."
+    )
+    tells = sa.scan_ai_tells(prose, lang="vi")
+    by_id = {t["pattern_id"] for t in tells}
+    assert "V17" in by_id
+    assert "V15" in by_id
+    v17_hits = [t for t in tells if t["pattern_id"] == "V17"]
+    assert len(v17_hits) >= 3
+
+
+def test_vi_reasoning_connectives_are_counted() -> None:
+    para = (
+        "Mặc dù TabPFN-3.5 đạt điểm cao trên TabArena, kết quả tốc độ không ngang bằng "
+        "bởi vì phép đo chạy TabPFN trên GPU trong khi XGBoost chạy trên CPU; "
+        "do đó chưa đủ để kết luận ưu thế tốc độ trên phần cứng phổ thông."
+    )
+    ev = sa._paragraph_evidence([para], "vi")
+    assert ev[0]["reasoning_connectives"] >= 4
+
+
+def test_catalog_dump_flagged_on_unreasoned_model_listing() -> None:
+    dump_para = (
+        "Giai đoạn 2025–2026 chứng kiến nhiều mô hình nền tảng dạng bảng mở rộng đáng kể. "
+        "TabPFN-2 (Nature, tháng 1/2025) dừng ở 10.000 hàng và 500 đặc trưng. "
+        "TabICL và TabICLv2 nén mỗi hàng thành vector tóm tắt, nâng giới hạn lên 500.000 mẫu "
+        "với bộ sinh dữ liệu dạng cây trong tiền huấn luyện. "
+        "TabPFN-2.5 (2025) xử lý 100.000 mẫu cùng 2.000 đặc trưng. "
+        "TabPFN-3 (tháng 5/2026) hỗ trợ 1 triệu hàng với tối đa 200 đặc trưng. "
+        "Trên bảng xếp hạng TabArena (tháng 10/2026), Prior Labs công bố TabPFN-3.5 vượt XGBoost "
+        "ở cả phân loại lẫn hồi quy trên cấu hình mặc định và cấu hình tinh chỉnh kết hợp. "
+        "LightGBM (Ke et al., 2017) giảm độ phức tạp xuống 20 lần cùng CatBoost trên dữ liệu phân loại."
+    )
+    ev = sa._paragraph_evidence([dump_para], "vi")
+    assert ev[0]["catalog_dump"] is True
+    risks = sa._paragraph_risks([dump_para], ev, "vi")
+    assert risks[0]["catalog_dump"] is True
+    assert risks[0]["points"] >= 20
+
+
+def test_catalog_dump_not_triggered_on_human_fixtures() -> None:
+    for name in ("human_essay_sample.md", "vi_human_sample.md", "golden_essay.md"):
+        text = (FIXTURES_DIR / name).read_text(encoding="utf-8")
+        report = sa.audit_text(text)
+        assert all(not r.get("catalog_dump") for r in report["evidence_density"]), name
+        if report["bands"] is not None:
+            assert report["bands"]["evidence"]["catalog_dumps"] == 0, name

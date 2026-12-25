@@ -878,7 +878,7 @@ def scan_hygiene_issues(text: str) -> list[dict[str, object]]:
         if not line:
             continue
         for match in re.finditer(r"[a-zà-ỹ]\.(?:\d+\.|[A-ZÀ-Ỹ])", line):
-            if match.group(0) == "h.D":
+            if line[max(0, match.start() - 1): match.end()] == "Ph.D":
                 continue
             issues.append(
                 {

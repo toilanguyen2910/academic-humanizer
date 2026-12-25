@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.3.1
+
+Bug-fix and precision release hardening v3.2.0 / v3.3.0 checks and package validation.
+
+- **`§V17` precision:** anchored `"về phía"` to sentence start with case-sensitive proper-noun matching (`(?-i:[A-ZÀ-Ỹ]\w*)`) and dropped redundant `|\.\s+`, eliminating false positives on ordinary directional Vietnamese prose (*"về phía cổng"*, *"về phía trái"*).
+- **`gloss_overload` Protected Zones & math hygiene:** `_count_vi_bilingual_glosses` now masks quotations and URLs via `_mask_for_tells`, removes `+`/`/` from the gloss pattern, requires an alphabetic token `>= 3` letters (`[A-Za-z]{3,}`) so formulas like `(x + b)` and `(a / b)` are ignored, and removes the dead `et al.` exclusion branch.
+- **`catalog_dump` calibration & length invariance:** requires at least 2 literature references or parenthetical publication years (`_LIT_REF_RE`) so empirical field-measurement paragraphs with 0 citations are not misclassified as literature dumps, and scores `catalog_dumps` proportionally (`weak_paragraphs * 100 / paragraph_count`) instead of an unnormalised absolute count.
+- **Tokenizer, hygiene & VI dash parity:** eliminated 4× per-sentence re-tokenization in `_compute_core_metrics`, fixed `Ph.D.` skipping in `scan_hygiene_issues`, and aligned `em_dash_per_100w` with `_DASH_RE_VI` for Vietnamese prose.
+- **Validator & diagram sync:** `validate-package.py` now checks `pyproject.toml` version parity (catching the drift since `3.1.1`), rebuilt `docs/architecture.svg` for `v3.3.1` (`6-Dim Self-Review`), and added 6 regression tests (94 total).
+
 ## 3.3.0
 
 Editorial accuracy, epistemic-layer separation, and syntactic readability guards.

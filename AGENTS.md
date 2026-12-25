@@ -18,7 +18,7 @@ Maintainer guide for `academic-humanizer`. Keep the skill portable across Antigr
 ## Rules for changes
 
 - **Never add a pass that increases regularity.** Narrower vocabulary, uniform sentence length, and standardised paragraph shape all *raise* false-positive risk for a non-native author. A "normalise the prose" pass is a defect, not an improvement.
-- Keep `metadata.version` in `SKILL.md`, the top heading of `CHANGELOG.md`, `.claude-plugin/plugin.json`, `.cursor-plugin/plugin.json`, and `package.json` identical.
+- Keep `metadata.version` in `SKILL.md`, the top heading of `CHANGELOG.md`, `.claude-plugin/plugin.json`, `.cursor-plugin/plugin.json`, `package.json`, and `pyproject.toml` identical.
 - Keep the first sentence of `SKILL.md`'s `description` identical across `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.cursor-plugin/plugin.json`, `package.json`, and `agents/openai.yaml`.
 - Keep `references/humanizer-patterns.md` pattern headings `### 1. ...` through `### 26. ...` matched 1:1 with `blader/humanizer` and with the pattern table in `README.md`.
 - **Every documented pattern must be either implemented in `_TELL_RULES` or listed in `MANUAL_REVIEW_IDS`.** The validator enforces this partition; do not let a pattern be silently skipped.

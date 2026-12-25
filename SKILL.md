@@ -5,7 +5,7 @@ description: |
   Use when writing, rewriting, or auditing academic essays, literature reviews, IMRaD research papers, or Vietnamese reports (tiểu luận, NCKH) for author-specific, evidence-dense prose and stylometric audit.
 license: MIT
 metadata:
-  version: "3.3.0"
+  version: "3.3.1"
 ---
 
 # Academic Humanizer
@@ -45,7 +45,7 @@ That is the only axis that both changes what a trained classifier sees *and* mak
 Collect or infer before drafting:
 - **Language & Format:** English (`APA`, `IEEE`, `MLA`) or Vietnamese (`Tiểu luận`, `Báo cáo NCKH`). See [`references/academic-formats.md`](references/academic-formats.md).
 - **Evidence Base:** User notes, datasets, arguments, or source excerpts.
-- **Voice Sample (optional, high leverage):** If the user provides 2–3 paragraphs of their own writing, match its average sentence length, clause complexity, punctuation habits, and transitional register. Pass `--voice-sample` (or `--baseline` for a prior draft of the same document) during Stage 4.
+- **Voice Sample (optional, high leverage):** If the user provides 2–3 paragraphs of their own writing, match its average sentence length, clause complexity, punctuation habits, and transitional register. Pass `--voice-sample` (or `--baseline` for a prior draft of the same document) during Stage 5.
 
 ### Stage 1 — Second-Language Template Check (run FIRST)
 

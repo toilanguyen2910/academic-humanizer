@@ -41,7 +41,7 @@ _DASH_RE_VI = re.compile(r"—| -- ")
 # Tell rules.
 #
 # The `implemented` set is deliberately explicit. The catalogue in
-# references/humanizer-patterns.md defines 41 patterns; those without a regex here are
+# references/humanizer-patterns.md defines 43 patterns; those without a regex here are
 # surfaced to the caller as `manual_review_patterns` instead of being silently ignored.
 # `validate-package.py` enforces that the two sets partition the catalogue exactly.
 # ---------------------------------------------------------------------------
@@ -307,9 +307,10 @@ _TELL_RULES: tuple[tuple[str, str, str, re.Pattern[str]], ...] = (
         "VI formulaic synthesis pivot or sweeping opener",
         "vi",
         re.compile(
-            r"(?:^|\.\s+)(?:trong nhiều năm(?: qua)?|trong suốt nhiều (?:năm|thập kỷ)|từ lâu)\s*,|"
+            r"^(?:(?:trong nhiều năm(?: qua)?|trong suốt nhiều (?:năm|thập kỷ)|từ lâu)\s*,|"
+            r"về phía\s+(?-i:[A-ZÀ-Ỹ]\w*)\b)|"
             r"\b(?:khắc phục nút thắt này|giải quyết nút thắt này|trước hạn chế (?:này|đó)|"
-            r"về phía [A-ZÀ-Ỹ]\w*|nhìn từ góc độ này)\b",
+            r"nhìn từ góc độ này)\b",
             re.IGNORECASE,
         ),
     ),
@@ -428,16 +429,19 @@ _REASONING_CONNECTIVE_VI_RE = re.compile(
     re.IGNORECASE,
 )
 # Parenthetical English technical glosses in Vietnamese prose, e.g. "(tree ensembles)",
-# "(sparsity-aware)". Excludes citations with years/et al. and short acronyms like (GPU).
-_VI_BILINGUAL_GLOSS_RE = re.compile(r"\([A-Za-z][A-Za-z0-9\-\s/+]{2,55}\)")
+# "(sparsity-aware)". Excludes years, math expressions, short acronyms, and quoted spans.
+_VI_BILINGUAL_GLOSS_RE = re.compile(r"\([A-Za-z][A-Za-z0-9\-\s]{2,55}\)")
+_LIT_REF_RE = re.compile(r"\([^)]*\b(?:19|20)\d{2}\b[^)]*\)|\[\d+(?:[-,–]\s*\d+)*\]")
 
 
 def _count_vi_bilingual_glosses(para: str) -> int:
     """Count inline English technical glosses inside a Vietnamese paragraph."""
     count = 0
-    for m in _VI_BILINGUAL_GLOSS_RE.finditer(para):
+    for m in _VI_BILINGUAL_GLOSS_RE.finditer(_mask_for_tells(para)):
         inner = m.group(0)[1:-1].strip()
-        if re.search(r"\b(?:19|20)\d{2}\b|\bet\s+al\.?", inner, re.IGNORECASE):
+        if re.search(r"\b(?:19|20)\d{2}\b", inner):
+            continue
+        if not re.search(r"[A-Za-z]{3,}", inner):
             continue
         if len(inner) <= 4 and inner.isupper():
             continue
@@ -445,11 +449,15 @@ def _count_vi_bilingual_glosses(para: str) -> int:
     return count
 
 
-def _find_overloaded_sentences(sentences: list[str], lang: str) -> list[dict[str, object]]:
+def _find_overloaded_sentences(
+    sentences: list[str],
+    lang: str,
+    sent_lengths: list[int] | None = None,
+) -> list[dict[str, object]]:
     """Flag syntactically overloaded sentences (>=65w, or >=50w packed with >=2 parens/semicolons)."""
     hits: list[dict[str, object]] = []
     for idx, sent in enumerate(sentences, start=1):
-        wc = len(_tokenize_words(sent, lang))
+        wc = sent_lengths[idx - 1] if sent_lengths is not None else len(_tokenize_words(sent, lang))
         if wc < 50:
             continue
         clause_breaks = sent.count("(") + sent.count(";")
@@ -870,7 +878,7 @@ def scan_hygiene_issues(text: str) -> list[dict[str, object]]:
         if not line:
             continue
         for match in re.finditer(r"[a-zà-ỹ]\.(?:\d+\.|[A-ZÀ-Ỹ])", line):
-            if line[match.start(): match.end() + 2] == "h.D":
+            if match.group(0) == "h.D":
                 continue
             issues.append(
                 {
@@ -1117,10 +1125,12 @@ def _paragraph_evidence(paragraphs: list[str], lang: str) -> list[dict[str, obje
             and not repetitive
             and (density >= 1.5 or interpretive)
         )
-        # Literature catalog dump: a long paragraph packed with model names, citations,
-        # and specs but little or no authorial reasoning/evaluation connecting them.
+        # Literature catalog dump: a long literature-review paragraph packed with citations/years
+        # and model specs but little or no authorial reasoning/evaluation connecting them.
+        lit_refs = len(_LIT_REF_RE.findall(para))
         catalog_dump = (
             len(words) >= 100
+            and lit_refs >= 2
             and specific >= 12
             and density >= 8.0
             and (connective == 0 or (specific / connective) >= 12.0)
@@ -1152,8 +1162,9 @@ def _paragraph_evidence(paragraphs: list[str], lang: str) -> list[dict[str, obje
 def _compute_core_metrics(prose: str, lang: str) -> dict[str, object]:
     paragraphs = _split_paragraphs(prose)
     sentences = split_sentences(prose)
-    sent_lengths = [len(_tokenize_words(s, lang)) for s in sentences]
-    sent_lengths = [n for n in sent_lengths if n > 0]
+    sent_tokens = [_tokenize_words(s, lang) for s in sentences]
+    raw_sent_lengths = [len(t) for t in sent_tokens]
+    sent_lengths = [n for n in raw_sent_lengths if n > 0]
     all_words = _tokenize_words(prose, lang)
     qualifying_words = len(all_words)
 
@@ -1161,17 +1172,18 @@ def _compute_core_metrics(prose: str, lang: str) -> dict[str, object]:
     sd_len = round(statistics.pstdev(sent_lengths), 2) if len(sent_lengths) > 1 else 0.0
     burstiness_cv = round(sd_len / mean_len, 3) if mean_len > 0 else 0.0
 
-    para_lengths = [len(_tokenize_words(p, lang)) for p in paragraphs if _tokenize_words(p, lang)]
+    para_lengths = [n for p in paragraphs if (n := len(_tokenize_words(p, lang))) > 0]
     para_mean = statistics.mean(para_lengths) if para_lengths else 0.0
     para_sd = statistics.pstdev(para_lengths) if len(para_lengths) > 1 else 0.0
     paragraph_cv = round(para_sd / para_mean, 3) if para_mean > 0 else 0.0
 
-    starters = [_tokenize_words(s, lang)[0].lower() for s in sentences if _tokenize_words(s, lang)]
+    starters = [t[0].lower() for t in sent_tokens if t]
     starter_diversity = round(len(set(starters)) / len(starters), 3) if starters else 0.0
     connector_count = sum(
         1 for s in sentences if _EN_CONNECTOR_RE.match(s) or _VI_CONNECTOR_RE.match(s)
     )
-    dash_count = len(_DASH_RE.findall(prose))
+    dash_rx = _DASH_RE_VI if lang == "vi" else _DASH_RE
+    dash_count = len(dash_rx.findall(prose))
     contraction_count = len(_CONTRACTION_RE.findall(prose))
 
     clause_rx = _CLAUSE_SUBORDINATORS_VI if lang == "vi" else _CLAUSE_SUBORDINATORS_EN
@@ -1210,7 +1222,7 @@ def _compute_core_metrics(prose: str, lang: str) -> dict[str, object]:
         "nominalisation_per_100w": nominalisation_per_100w,
         "uniform_runs": _find_uniform_runs(sent_lengths),
         "repeated_openers": _find_repeated_openers(sentences),
-        "overloaded_sentences": _find_overloaded_sentences(sentences, lang),
+        "overloaded_sentences": _find_overloaded_sentences(sentences, lang, raw_sent_lengths),
     }
 
 
@@ -1338,13 +1350,12 @@ def _score_bands(
 
     evidence = 0
     if paragraph_count:
-        # One starved paragraph in a short essay is a stylistic choice; a document where
-        # most paragraphs carry no figures, names, or citations is the actual risk shape.
-        evidence = min(100, round(starved_paragraphs * 100 / paragraph_count))
+        # One weak paragraph in a short essay is a stylistic choice; a high share of
+        # starved or catalog-dump paragraphs is the actual document-level risk shape.
+        weak_paragraphs = min(paragraph_count, starved_paragraphs + catalog_dumps)
+        evidence = min(100, round(weak_paragraphs * 100 / paragraph_count))
         if paragraph_count < 8:
             evidence = round(evidence * 0.5)
-        if catalog_dumps:
-            evidence = min(100, evidence + min(40, catalog_dumps * 20))
 
     # Overall band is the worst axis: a passage can be rhythmically human and still be
     # evidence-starved or template-saturated, which are the failure modes that actually

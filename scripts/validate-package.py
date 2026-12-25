@@ -8,6 +8,7 @@ import importlib.util
 import json
 import re
 import sys
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -288,6 +289,13 @@ def validate_repo(root: Path = ROOT) -> list[str]:
     marketplace = _load_json(root / ".claude-plugin" / "marketplace.json", errors)
     cursor_plugin = _load_json(root / ".cursor-plugin" / "plugin.json", errors)
     pkg = _load_json(root / "package.json", errors)
+    pyproject_raw = _read_text(root / "pyproject.toml", errors)
+    py_ver = ""
+    if pyproject_raw:
+        try:
+            py_ver = str(tomllib.loads(pyproject_raw).get("project", {}).get("version", ""))
+        except tomllib.TOMLDecodeError as exc:
+            errors.append(f"Invalid TOML in pyproject.toml: {exc}")
     openai = _read_text(root / "agents" / "openai.yaml", errors)
     if not skill:
         return errors
@@ -310,9 +318,12 @@ def validate_repo(root: Path = ROOT) -> list[str]:
         str(plugin.get("version", "")),
         str(cursor_plugin.get("version", "")),
         str(pkg.get("version", "")),
+        py_ver,
     }
     if "" in versions or len(versions) != 1:
-        errors.append(f"Version mismatch across SKILL.md/CHANGELOG/manifests/package.json: {sorted(versions)}")
+        errors.append(
+            f"Version mismatch across SKILL.md/CHANGELOG/manifests/package.json/pyproject.toml: {sorted(versions)}"
+        )
 
     if plugin.get("skills") != ["./", "./skills/diagram-design"]:
         errors.append("Set .claude-plugin/plugin.json 'skills' to ['./', './skills/diagram-design'].")

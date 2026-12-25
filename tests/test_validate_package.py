@@ -162,3 +162,14 @@ def test_unsupported_yaml_field_fails(tmp_path: Path) -> None:
     skill_path.write_text(text, encoding="utf-8")
     errors = vp.validate_repo(repo)
     assert any("allowed-tools" in err for err in errors)
+
+
+def test_pyproject_version_mismatch_fails(tmp_path: Path) -> None:
+    repo = _clone_minimal_repo(tmp_path / "repo")
+    py_path = repo / "pyproject.toml"
+    py_path.write_text(
+        re.sub(r'version = "[0-9.]+"', 'version = "0.1.0"', py_path.read_text(encoding="utf-8"), count=1),
+        encoding="utf-8",
+    )
+    errors = vp.validate_repo(repo)
+    assert any("version" in err.lower() for err in errors)

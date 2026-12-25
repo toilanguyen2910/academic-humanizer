@@ -923,3 +923,117 @@ def test_v10_and_v14_expanded_vietnamese_fillers() -> None:
     tells = sa.scan_ai_tells(prose, lang="vi")
     by_id = {t["pattern_id"] for t in tells}
     assert {"V10", "V14"}.issubset(by_id)
+
+
+def test_v17_ignores_directional_ve_phia() -> None:
+    prose = (
+        "Hành khách di chuyển về phía cổng lên máy bay và hàng chờ kéo dài về phía trái. "
+        "Về phía trái có một làn kiểm tra và xe buýt chạy về phía Tân Sơn Nhất."
+    )
+    v17_hits = [t for t in sa.scan_ai_tells(prose, lang="vi") if t["pattern_id"] == "V17"]
+    assert v17_hits == []
+
+
+def test_vi_gloss_overload_respects_quotes_and_math() -> None:
+    quoted = (
+        'Tác giả ghi nguyên văn: "tổ hợp cây (tree ensembles), nhận biết dữ liệu thưa '
+        '(sparsity-aware), phác thảo phân vị (weighted quantile sketch) và phân giỏ '
+        '(histogram-based) hoạt động song song".'
+    )
+    math_para = (
+        "Hàm mục tiêu tính tổng tuyến tính (x + b) cùng trọng số (w + b), "
+        "tỷ số chuẩn hóa (a / b) và sai phân (x - y) trên từng vòng lặp."
+    )
+    ev_quoted = sa._paragraph_evidence([quoted], "vi")[0]
+    ev_math = sa._paragraph_evidence([math_para], "vi")[0]
+    assert ev_quoted["bilingual_glosses"] == 0
+    assert ev_quoted["gloss_overload"] is False
+    assert ev_math["bilingual_glosses"] == 0
+    assert ev_math["gloss_overload"] is False
+
+
+def test_catalog_dump_ignores_empirical_field_data_without_citations() -> None:
+    field_para = (
+        "Đợt đo sáng tháng 3 tại sân bay Tân Sơn Nhất ghi nhận thời gian chờ 18,4 phút ở 14 quầy "
+        "với 420 hành khách; tại Nội Bài là 15,2 phút ở 12 quầy với 380 hành khách; tại Đà Nẵng "
+        "là 9,6 phút ở 8 quầy với 210 hành khách; tại Cam Ranh là 11,3 phút ở 6 quầy với 165 hành "
+        "khách; tại Phú Quốc là 12,8 phút ở 7 quầy với 190 hành khách; tại Cát Bi là 8,1 phút ở 5 "
+        "quầy với 130 hành khách. Nhóm thu thập 1.495 lượt đo bằng đồng hồ bấm giờ tại 52 quầy "
+        "trong 6 khung giờ cao điểm từ 6 giờ đến 12 giờ, lưu mã chuyến bay, cửa ra máy bay và số "
+        "nhân viên trực ở cả 6 nhà ga nội địa."
+    )
+    ev = sa._paragraph_evidence([field_para], "vi")[0]
+    assert ev["words"] >= 100
+    assert ev["citations"] == 0
+    assert ev["catalog_dump"] is False
+
+
+def test_catalog_dump_band_score_is_length_normalised() -> None:
+    dump_a = (
+        "Giai đoạn 2025–2026 chứng kiến nhiều mô hình nền tảng dạng bảng mở rộng đáng kể. "
+        "TabPFN-2 (Nature, tháng 1/2025) dừng ở 10.000 hàng và 500 đặc trưng. "
+        "TabICL và TabICLv2 nén mỗi hàng thành vector tóm tắt, nâng giới hạn lên 500.000 mẫu "
+        "với bộ sinh dữ liệu dạng cây trong tiền huấn luyện. "
+        "TabPFN-2.5 (2025) xử lý 100.000 mẫu cùng 2.000 đặc trưng. "
+        "TabPFN-3 (tháng 5/2026) hỗ trợ 1 triệu hàng với tối đa 200 đặc trưng. "
+        "Trên bảng xếp hạng TabArena (tháng 10/2026), Prior Labs công bố TabPFN-3.5 vượt XGBoost "
+        "ở cả phân loại lẫn hồi quy trên cấu hình mặc định và cấu hình tinh chỉnh kết hợp. "
+        "LightGBM (Ke et al., 2017) giảm độ phức tạp xuống 20 lần cùng CatBoost trên dữ liệu phân loại."
+    )
+    dump_b = (
+        "Hệ sinh thái học máy dạng bảng tiếp tục phân nhánh mạnh qua các họ kiến trúc mới. "
+        "FT-Transformer (Gorishniy et al., 2021) mã hóa từng cột thành token riêng cho lớp chú ý. "
+        "SAINT (Somepalli et al., 2021) bổ sung chú ý liên hàng cho tập 60.000 mẫu y tế. "
+        "NODE (Popov et al., 2020) dùng cây quyết định khả vi sâu 6 tầng trên 12 tập chuẩn. "
+        "TabNet (Arik & Pfister, 2021) chọn đặc trưng tuần tự theo bước trên 8 bộ dữ liệu công nghiệp. "
+        "RealMLP (Holzmuller et al., 2024) và TabM (Gorishniy et al., 2025) bổ sung lớp tuyến tính "
+        "nhân tử cùng chuẩn hóa số học trên OpenML-CC18 và Grinsztajn (2022) với 45 bộ dữ liệu."
+    )
+    topics = [
+        ("nhà ga T1", "làm thủ tục hành lý", "14,5 phút", "9,2 phút", "4 quầy tự động"),
+        ("cảng Hải Phòng", "thông quan container", "3,8 giờ", "2,1 giờ", "6 làn kiểm tra"),
+        ("bệnh viện Chợ Rẫy", "tiếp nhận ngoại trú", "22,4 phút", "13,0 phút", "5 bàn phân loại"),
+        ("kho Bình Dương", "soạn đơn điện tử", "41 giây", "26 giây", "3 băng chuyền"),
+        ("trạm thu phí Long Thành", "qua làn ETC", "6,2 giây", "3,4 giây", "8 đầu đọc mới"),
+        ("xưởng may Đồng Nai", "kiểm lỗi đường may", "7,4%", "3,1%", "12 camera quang học"),
+        ("ngân hàng chi nhánh Quận 1", "duyệt hồ sơ vay", "48 giờ", "19 giờ", "2 vòng rà soát"),
+        ("trường đại học Thủ Đức", "đăng ký tín chỉ", "18 phút", "4 phút", "3 máy chủ dự phòng"),
+        ("nhà máy sữa Củ Chi", "đóng gói tiệt trùng", "11,2 phút", "6,5 phút", "4 dây chuyền"),
+        ("bến xe Miền Đông", "xuất bến giờ cao điểm", "16 phút", "8 phút", "5 cổng điện tử"),
+        ("trung tâm dữ liệu Hòa Lạc", "khôi phục bản sao lưu", "54 phút", "17 phút", "6 ổ NVMe"),
+        ("phòng xét nghiệm Cần Thơ", "trả kết quả sinh hóa", "95 phút", "42 phút", "2 máy ly tâm"),
+        ("tuyến buýt số 19", "giãn cách chuyến sáng", "15 phút", "9 phút", "7 xe điện"),
+        ("nông trại Lâm Đồng", "tưới nhỏ giọt tự động", "420 lít", "275 lít", "9 cảm biến ẩm"),
+        ("siêu thị Gò Vấp", "thanh toán cuối tuần", "11,8 phút", "5,6 phút", "6 máy tự quét"),
+        ("bưu cục Đà Nẵng", "phân loại bưu kiện", "32 phút", "14 phút", "4 băng tải chia chọn"),
+        ("xưởng lắp ráp Bắc Ninh", "hiệu chuẩn bo mạch", "88 giây", "49 giây", "5 khung đo"),
+        ("trạm y tế Cao Lãnh", "đối soát hồ sơ tiêm", "19 phút", "7 phút", "3 máy quét mã"),
+        ("công ty điện lực Huế", "xử lý sự cố hạ thế", "64 phút", "28 phút", "4 tổ trực lưu động"),
+        ("thư viện Quốc gia", "mượn trả sách tự động", "9,4 phút", "2,8 phút", "5 ki-ốt RFID"),
+        ("cơ sở chế biến Cà Mau", "cấp đông tôm xuất khẩu", "38 phút", "24 phút", "3 hầm gió"),
+        ("phòng công chứng Quận 3", "trả hồ sơ nhà đất", "72 phút", "31 phút", "4 bàn tiếp dân"),
+        ("trung tâm đăng kiểm Nha Trang", "kiểm định xe tải", "52 phút", "29 phút", "2 dây chuyền mới"),
+    ]
+    clean_paras = [
+        f"Tại {loc}, nhóm ghi nhận quy trình {task} giảm trung vị từ {before} xuống {after} "
+        f"sau khi triển khai {tool} trong đợt theo dõi 300 lượt thực tế."
+        for loc, task, before, after, tool in topics
+    ]
+    short_doc = "\n\n".join([dump_a, dump_b] + clean_paras[:2])
+    long_doc = "\n\n".join([dump_a, dump_b] + clean_paras)
+    short_report = sa.audit_text(short_doc, lang="vi")
+    long_report = sa.audit_text(long_doc, lang="vi")
+    assert short_report["bands"]["evidence"]["starved_paragraphs"] == 0
+    assert long_report["bands"]["evidence"]["starved_paragraphs"] == 0
+    assert short_report["bands"]["evidence"]["catalog_dumps"] == 2
+    assert long_report["bands"]["evidence"]["catalog_dumps"] == 2
+    assert long_report["bands"]["evidence"]["points"] < short_report["bands"]["evidence"]["points"]
+    assert short_report["bands"]["evidence"]["level"] == "MODERATE"
+    assert long_report["bands"]["evidence"]["level"] == "LOW"
+
+
+def test_hygiene_skips_phd_and_vi_dash_rate_exempts_en_dash() -> None:
+    issues = sa.scan_hygiene_issues("Dr. Nguyen (Ph.D., 2024) reviewed the draft.")
+    assert issues == []
+    vi = "Học trong ngữ cảnh – ICL và tuyến Đà Nẵng – Hội An chạy trên 12 máy chủ."
+    assert sa.audit_text(vi, lang="vi")["metrics"]["em_dash_per_100w"] == 0.0
